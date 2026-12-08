@@ -14,6 +14,8 @@ class UCraftingComponent;
 class UCraftingRecipeEntry;
 class UItemDefinitionBase;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCraftingWidgetClosed);
+
 UCLASS(Abstract)
 class UCraftingWidget : public UUserWidget
 {
@@ -23,6 +25,10 @@ public:
 	// Ajoute à l'écran, passe en mode UI, bloque mouvement/caméra
 	void Open(UDataTable* InTable, FGameplayTag InStation, UCraftingComponent* InCrafting);
 	void Close();
+
+	// Broadcast quand la fenêtre se ferme (utilisé par les marchands pour terminer le dialogue)
+	UPROPERTY(BlueprintAssignable, Category = "Crafting")
+	FOnCraftingWidgetClosed OnClosed;
 
 protected:
 	virtual void NativeConstruct() override;

@@ -5,11 +5,19 @@
 #include "EnemySpawner.generated.h"
 
 class AEnemyBase;
+class ADayNightCycle;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnWaveStarted, int32, WaveNumber, int32, EnemyCount);
 
 /**
  * Place UN seul de ces acteurs dans le niveau (n'importe où).
- * Il fait apparaître des groupes d'ennemis devant le joueur, à des intervalles aléatoires,
- * en dehors de son champ de vision ou derrière un obstacle.
+ *
+ * Système de vagues lié au cycle jour / nuit :
+ *  - au début de chaque journée, une vague est programmée à une heure aléatoire de la journée ;
+ *  - la première vague est très simple (2 ennemis au corps à corps), puis chaque vague grossit un peu ;
+ *  - les ennemis apparaissent hors du champ de vision du joueur.
+ *
+ * S'il n'y a pas de DayNightCycle dans le niveau, le spawner en crée un.
  */
 UCLASS()
 class KENSHILIKE_API AEnemySpawner : public AActor
@@ -25,29 +33,56 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Spawn|Classes")
 	TSubclassOf<AEnemyBase> RangedEnemyClass;
 
-	/** Délai aléatoire entre deux apparitions de groupe (secondes). */
-	UPROPERTY(EditAnywhere, Category = "Spawn|Timing")
-	float MinInterval = 8.f;
+	// ---------- Vagues ----------
 
-	UPROPERTY(EditAnywhere, Category = "Spawn|Timing")
-	float MaxInterval = 20.f;
+	/** Si vrai, le premier jour est calme : la première vague arrive le jour 2. */
+	UPROPERTY(EditAnywhere, Category = "Spawn|Waves")
+	bool bFirstDayIsCalm = true;
 
-	UPROPERTY(EditAnywhere, Category = "Spawn|Timing")
-	float FirstSpawnDelay = 5.f;
+	/** Nombre d'ennemis de la première vague. */
+	UPROPERTY(EditAnywhere, Category = "Spawn|Waves", meta = (ClampMin = "1"))
+	int32 FirstWaveSize = 2;
+
+	/** Ennemis ajoutés à chaque nouvelle vague. */
+	UPROPERTY(EditAnywhere, Category = "Spawn|Waves", meta = (ClampMin = "0"))
+	int32 EnemiesAddedPerWave = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Spawn|Waves", meta = (ClampMin = "1"))
+	int32 MaxWaveSize = 8;
+
+	/** À partir de cette vague, des ennemis à distance peuvent apparaître. */
+	UPROPERTY(EditAnywhere, Category = "Spawn|Waves", meta = (ClampMin = "1"))
+	int32 RangedUnlockWave = 3;
+
+	/** Proportion d'ennemis à distance une fois débloqués (0 = que de la mêlée, 1 = que du tir). */
+	UPROPERTY(EditAnywhere, Category = "Spawn|Waves", meta = (ClampMin = "0", ClampMax = "1"))
+	float RangedRatio = 0.35f;
+
+	/** La vague ne tombe pas dans les X premières heures de la journée. */
+	UPROPERTY(EditAnywhere, Category = "Spawn|Waves", meta = (ClampMin = "0"))
+	float WaveMarginAfterSunrise = 1.f;
+
+	/** ... ni dans les X dernières heures avant le coucher du soleil. */
+	UPROPERTY(EditAnywhere, Category = "Spawn|Waves", meta = (ClampMin = "0"))
+	float WaveMarginBeforeSunset = 1.f;
+
+	/** Affiche un message à l'écran au début de chaque vague. */
+	UPROPERTY(EditAnywhere, Category = "Spawn|Waves")
+	bool bShowWaveMessage = true;
+
+	UPROPERTY(BlueprintAssignable, Category = "Spawn|Waves")
+	FOnWaveStarted OnWaveStarted;
+
+	/** Lance la prochaine vague tout de suite (debug). */
+	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Spawn|Waves")
+	void ForceNextWave();
+
+	UFUNCTION(BlueprintPure, Category = "Spawn|Waves")
+	int32 GetWaveNumber() const { return WaveNumber; }
 
 	/** Si aucun point invisible n'est trouvé, on réessaie après ce délai (secondes). */
 	UPROPERTY(EditAnywhere, Category = "Spawn|Timing")
 	float RetryDelay = 1.5f;
-
-	UPROPERTY(EditAnywhere, Category = "Spawn|Group", meta = (ClampMin = "1"))
-	int32 MinGroupSize = 2;
-
-	UPROPERTY(EditAnywhere, Category = "Spawn|Group", meta = (ClampMin = "1"))
-	int32 MaxGroupSize = 5;
-
-	/** Proportion d'ennemis à distance dans un groupe (0 = que de la mêlée, 1 = que du tir). */
-	UPROPERTY(EditAnywhere, Category = "Spawn|Group", meta = (ClampMin = "0", ClampMax = "1"))
-	float RangedRatio = 0.4f;
 
 	/** Rayon d'étalement du groupe autour du point d'apparition. */
 	UPROPERTY(EditAnywhere, Category = "Spawn|Group")
@@ -92,8 +127,16 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-	void ScheduleNextSpawn(float Delay);
-	void SpawnGroup();
+	UFUNCTION()
+	void OnDayStarted(int32 DayNumber);
+
+	/** Vérifie régulièrement si l'heure de la vague programmée est atteinte. */
+	void CheckPendingWave();
+
+	/** Fait apparaître la vague en attente. Renvoie faux si aucun point valide n'a été trouvé. */
+	bool SpawnWave();
+
+	int32 ComputeWaveSize(int32 Wave) const;
 
 	bool FindSpawnCenter(FVector& OutCenter) const;
 	bool TryFindPoint(const FVector& PlayerLoc, const FVector& Dir, float HalfAngle, FVector& OutPoint) const;
@@ -104,6 +147,15 @@ protected:
 	UFUNCTION()
 	void OnEnemyDestroyed(AActor* DestroyedActor);
 
-	FTimerHandle SpawnTimer;
+	UPROPERTY()
+	TObjectPtr<ADayNightCycle> DayNight;
+
+	FTimerHandle CheckTimer;
 	int32 AliveEnemies = 0;
+	int32 WaveNumber = 0;
+
+	/** Heure (0-24) de la vague programmée aujourd'hui, < 0 si aucune. */
+	float PendingWaveHour = -1.f;
+	int32 PendingWaveDay = -1;
+	float NextRetryTime = 0.f;
 };

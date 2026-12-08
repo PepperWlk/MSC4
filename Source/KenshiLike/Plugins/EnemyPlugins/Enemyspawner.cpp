@@ -1,5 +1,7 @@
 #include "EnemySpawner.h"
 #include "Base/EnemyBase.h"
+#include "../World/DayNightCycle.h"
+#include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -16,44 +18,97 @@ AEnemySpawner::AEnemySpawner()
 void AEnemySpawner::BeginPlay()
 {
 	Super::BeginPlay();
-	ScheduleNextSpawn(FirstSpawnDelay);
-}
 
-void AEnemySpawner::ScheduleNextSpawn(float Delay)
-{
-	GetWorldTimerManager().SetTimer(SpawnTimer, this, &AEnemySpawner::SpawnGroup, Delay, false);
-}
-
-void AEnemySpawner::SpawnGroup()
-{
-	if (!MeleeEnemyClass && !RangedEnemyClass) return;
-
-	if (AliveEnemies >= MaxAliveEnemies)
+	DayNight = ADayNightCycle::Get(this);
+	if (!DayNight)
 	{
-		ScheduleNextSpawn(RetryDelay);
-		return;
+		// Pas de cycle jour / nuit dans le niveau : on en crée un avec les réglages par défaut.
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		DayNight = GetWorld()->SpawnActor<ADayNightCycle>(ADayNightCycle::StaticClass(), FTransform::Identity, Params);
 	}
+
+	if (DayNight)
+	{
+		DayNight->OnDayStarted.AddDynamic(this, &AEnemySpawner::OnDayStarted);
+	}
+
+	GetWorldTimerManager().SetTimer(CheckTimer, this, &AEnemySpawner::CheckPendingWave, 0.5f, true);
+}
+
+void AEnemySpawner::OnDayStarted(int32 DayNumber)
+{
+	if (!DayNight) return;
+	if (bFirstDayIsCalm && DayNumber <= 1) return;
+
+	// Heure aléatoire pendant la journée, en gardant une marge après le lever et avant le coucher.
+	const float Earliest = DayNight->SunriseHour + WaveMarginAfterSunrise;
+	const float Latest = FMath::Max(Earliest, DayNight->SunsetHour - WaveMarginBeforeSunset);
+	// Si la journée a déjà commencé (ex : partie lancée à 8 h), on ne programme pas dans le passé.
+	const float From = FMath::Max(Earliest, DayNight->GetTimeOfDay());
+
+	PendingWaveHour = FMath::FRandRange(From, FMath::Max(From, Latest));
+	PendingWaveDay = DayNumber;
+
+	UE_LOG(LogTemp, Log, TEXT("[EnemySpawner] Jour %d : vague prevue a %.1f h"), DayNumber, PendingWaveHour);
+}
+
+void AEnemySpawner::ForceNextWave()
+{
+	if (!GetWorld() || !GetWorld()->IsGameWorld()) return;
+	PendingWaveHour = 0.f;
+	PendingWaveDay = DayNight ? DayNight->GetDayNumber() : 0;
+	NextRetryTime = 0.f;
+	CheckPendingWave();
+}
+
+void AEnemySpawner::CheckPendingWave()
+{
+	if (PendingWaveHour < 0.f || !DayNight) return;
+
+	const bool bTimeReached =
+		DayNight->GetDayNumber() > PendingWaveDay ||
+		DayNight->GetTimeOfDay() >= PendingWaveHour;
+	if (!bTimeReached) return;
+
+	if (GetWorld()->GetTimeSeconds() < NextRetryTime) return;
+
+	if (SpawnWave())
+	{
+		PendingWaveHour = -1.f;
+	}
+	else
+	{
+		// Aucun point invisible pour l'instant (ou trop d'ennemis) : on réessaie bientôt
+		NextRetryTime = GetWorld()->GetTimeSeconds() + RetryDelay;
+	}
+}
+
+int32 AEnemySpawner::ComputeWaveSize(int32 Wave) const
+{
+	return FMath::Clamp(FirstWaveSize + (Wave - 1) * EnemiesAddedPerWave, 1, MaxWaveSize);
+}
+
+bool AEnemySpawner::SpawnWave()
+{
+	if (!MeleeEnemyClass && !RangedEnemyClass) return true; // rien à faire apparaître : on abandonne la vague
+
+	if (AliveEnemies >= MaxAliveEnemies) return false;
 
 	FVector Center;
-	if (!FindSpawnCenter(Center))
-	{
-		// Aucun point invisible pour l'instant : on réessaie bientôt
-		ScheduleNextSpawn(RetryDelay);
-		return;
-	}
+	if (!FindSpawnCenter(Center)) return false;
 
-	// Un point valide a été trouvé : on programme la prochaine vague normalement
-	ScheduleNextSpawn(FMath::FRandRange(MinInterval, MaxInterval));
-
-	const int32 GroupSize = FMath::Min(FMath::RandRange(MinGroupSize, MaxGroupSize),
-	                                   MaxAliveEnemies - AliveEnemies);
+	const int32 Wave = WaveNumber + 1;
+	const int32 WaveSize = FMath::Min(ComputeWaveSize(Wave), MaxAliveEnemies - AliveEnemies);
+	const float WaveRangedRatio = (Wave >= RangedUnlockWave) ? RangedRatio : 0.f;
 
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	int32 Spawned = 0;
 
-	for (int32 i = 0; i < GroupSize; ++i)
+	for (int32 i = 0; i < WaveSize; ++i)
 	{
 		TSubclassOf<AEnemyBase> ClassToSpawn =
-			(FMath::FRand() < RangedRatio) ? RangedEnemyClass : MeleeEnemyClass;
+			(FMath::FRand() < WaveRangedRatio) ? RangedEnemyClass : MeleeEnemyClass;
 		if (!ClassToSpawn) ClassToSpawn = RangedEnemyClass ? RangedEnemyClass : MeleeEnemyClass;
 
 		// Position de l'ennemi autour du centre : elle doit AUSSI être invisible
@@ -80,9 +135,23 @@ void AEnemySpawner::SpawnGroup()
 		if (AEnemyBase* Enemy = GetWorld()->SpawnActor<AEnemyBase>(ClassToSpawn, SpawnPos, Rot, Params))
 		{
 			++AliveEnemies;
+			++Spawned;
 			Enemy->OnDestroyed.AddDynamic(this, &AEnemySpawner::OnEnemyDestroyed);
 		}
 	}
+
+	if (Spawned == 0) return false;
+
+	WaveNumber = Wave;
+	OnWaveStarted.Broadcast(WaveNumber, Spawned);
+
+	UE_LOG(LogTemp, Log, TEXT("[EnemySpawner] Vague %d : %d ennemis"), WaveNumber, Spawned);
+	if (bShowWaveMessage && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor(255, 120, 60),
+			FString::Printf(TEXT("Vague %d : %d ennemis approchent !"), WaveNumber, Spawned));
+	}
+	return true;
 }
 
 bool AEnemySpawner::FindSpawnCenter(FVector& OutCenter) const

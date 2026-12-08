@@ -24,6 +24,13 @@ void AEnemyAIController::Tick(float DeltaSeconds)
 	AActor* Player = UGameplayStatics::GetPlayerPawn(this, 0);
 	if (!Enemy || Enemy->IsDead() || !Player) return;
 
+	if (Enemy->IsStunned())
+	{
+		StopMovement();
+		ClearFocus(EAIFocusPriority::Gameplay);
+		return;
+	}
+
 	const float Dist = FVector::Dist(Enemy->GetActorLocation(), Player->GetActorLocation());
 
 	if (Enemy->EnemyType == EEnemyType::Melee)

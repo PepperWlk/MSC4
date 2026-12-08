@@ -24,6 +24,7 @@ struct FInventoryItem
 
 // Broadcast à chaque modification : à binder dans l'UI pour se rafraîchir
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInventoryChanged);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnGoldChanged, int32, NewAmount, int32, Delta);
 
 // Remplace BP_InventoryComponent. Inventaire à slots fixes avec stacks.
 UCLASS(ClassGroup = (Inventory), Blueprintable, BlueprintType, meta = (BlueprintSpawnableComponent))
@@ -54,6 +55,38 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
 	FOnInventoryChanged OnInventoryChanged;
 
+	// --- Bourse : la monnaie (items bIsCurrency, ex. PDA_Gold) est comptée à part, sans prendre de case ---
+	// Uniquement pour l'inventaire du joueur : un coffre / cadavre garde son or en case pour qu'on puisse le looter.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Bourse")
+	bool bUseWallet = true;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Bourse")
+	int32 Gold = 0;
+
+	UPROPERTY(BlueprintAssignable, Category = "Inventory|Bourse")
+	FOnGoldChanged OnGoldChanged;
+
+	UFUNCTION(BlueprintPure, Category = "Inventory|Bourse")
+	bool UsesWallet() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Inventory|Bourse")
+	void AddGold(int32 Amount);
+
+	// Tout ou rien : false si pas assez d'or
+	UFUNCTION(BlueprintCallable, Category = "Inventory|Bourse")
+	bool SpendGold(int32 Amount);
+
+	// Déplace l'or rangé dans des cases vers la bourse (si la bourse est active)
+	UFUNCTION(BlueprintCallable, Category = "Inventory|Bourse")
+	void MigrateCurrencyToWallet();
+
+	// --- Poids (affiché dans l'inventaire, pas bloquant) ---
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	float GetTotalWeight() const;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory", meta = (ClampMin = "0"))
+	float MaxWeight = 150.f;
+
 	// --- API (mêmes noms que l'ancien BP) ---
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void InitializeInventory();
@@ -81,6 +114,7 @@ public:
 	bool CanAddItem(const UItemDefinitionBase* Item, int32 Quantity) const;
 	const TArray<FInventoryItem>& GetSlots() const { return Inventory; }
 	void RestoreSlots(const TArray<FInventoryItem>& Snapshot);
+	void RestoreGold(int32 Amount);
 
 protected:
 	virtual void BeginPlay() override;
@@ -88,4 +122,5 @@ protected:
 private:
 	int32 GetStackLimit(const UItemDefinitionBase* Item) const;
 	int32 GetFreeSpaceFor(const UItemDefinitionBase* Item) const;
+	bool GoesToWallet(const UItemDefinitionBase* Item) const;
 };

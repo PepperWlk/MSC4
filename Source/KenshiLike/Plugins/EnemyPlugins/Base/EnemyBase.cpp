@@ -30,7 +30,18 @@ void AEnemyBase::BeginPlay()
 
 bool AEnemyBase::CanAttack() const
 {
-	return !bIsDead && (GetWorld()->GetTimeSeconds() - LastAttackTime) >= AttackCooldown;
+	return !bIsDead && !IsStunned() && (GetWorld()->GetTimeSeconds() - LastAttackTime) >= AttackCooldown;
+}
+
+void AEnemyBase::Stun(float Duration)
+{
+	if (bIsDead || Duration <= 0.f) return;
+	StunnedUntil = FMath::Max(StunnedUntil, GetWorld()->GetTimeSeconds() + Duration);
+}
+
+bool AEnemyBase::IsStunned() const
+{
+	return GetWorld() && GetWorld()->GetTimeSeconds() < StunnedUntil;
 }
 
 void AEnemyBase::PerformAttack(AActor* Target)

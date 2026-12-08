@@ -56,6 +56,13 @@ public:
 	void PerformAttack(AActor* Target);
 	bool IsDead() const { return bIsDead; }
 
+	/** Étourdit l'ennemi : il ne bouge plus et n'attaque plus pendant Duration secondes. */
+	UFUNCTION(BlueprintCallable, Category = "Enemy")
+	void Stun(float Duration);
+
+	UFUNCTION(BlueprintPure, Category = "Enemy")
+	bool IsStunned() const;
+
 	virtual float TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
 							 AController* EventInstigator, AActor* DamageCauser) override;
 
@@ -66,4 +73,5 @@ protected:
 	float Health = 0.f;
 	float LastAttackTime = -1000.f;
 	bool bIsDead = false;
+	float StunnedUntil = -1.f;
 };

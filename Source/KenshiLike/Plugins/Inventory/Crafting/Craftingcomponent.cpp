@@ -60,6 +60,7 @@ bool UCraftingComponent::Craft(const UDataTable* Table, FName RowName, FGameplay
 	// On retire d'abord (ça peut libérer des slots), puis on vérifie la place.
 	// Si le résultat ne tient pas : rollback, le joueur ne perd rien.
 	const TArray<FInventoryItem> Snapshot = Inv->GetSlots();
+	const int32 GoldSnapshot = Inv->Gold;
 
 	for (const FCraftingIngredient& Ing : Recipe->Ingredients)
 		Inv->RemoveItem(Ing.Item, Ing.Quantity);
@@ -67,6 +68,7 @@ bool UCraftingComponent::Craft(const UDataTable* Table, FName RowName, FGameplay
 	if (!Inv->CanAddItem(Recipe->ResultItem, Recipe->ResultQuantity))
 	{
 		Inv->RestoreSlots(Snapshot);
+		Inv->RestoreGold(GoldSnapshot);
 		return false;
 	}
 

@@ -48,6 +48,7 @@ void UCraftingWidget::Close()
 		PC->SetInputMode(FInputModeGameOnly());
 	}
 	RemoveFromParent();
+	OnClosed.Broadcast();
 }
 
 FReply UCraftingWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)

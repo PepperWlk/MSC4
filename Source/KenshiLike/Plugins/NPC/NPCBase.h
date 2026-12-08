@@ -23,7 +23,7 @@ enum class ENPCRole : uint8
  *  - Habitant : se promène dans la ville, fait des pauses, va aux lieux d'intérêt.
  *  - Marchand : reste à son poste ; "Commercer" ouvre l'interface de crafting avec SA table de recettes
  *    (une recette dont un ingrédient est PDA_Gold = un article à acheter).
- * Interaction : appeler Interact(Joueur) (le BP l'appelle depuis l'événement Interact de BPI_Interactable).
+ * Interaction : appeler InteractWith(Joueur) (le BP l'appelle depuis l'événement Interact de BPI_Interactable).
  * Pendant le dialogue la caméra passe devant le visage du NPC, le joueur est caché et le NPC se tourne vers lui.
  */
 UCLASS()
@@ -107,7 +107,7 @@ public:
 	// ------------------------------------------------------------------ API
 	/** Premier appel : ouvre le dialogue. Appels suivants : réplique suivante. */
 	UFUNCTION(BlueprintCallable, Category = "NPC")
-	void Interact(APawn* Player);
+	void InteractWith(APawn* Player);
 
 	UFUNCTION(BlueprintCallable, Category = "NPC")
 	void AdvanceDialogue();

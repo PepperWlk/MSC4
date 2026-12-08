@@ -107,7 +107,7 @@ void ANPCBase::Tick(float DeltaSeconds)
 // ---------------------------------------------------------------------------
 // Dialogue
 // ---------------------------------------------------------------------------
-void ANPCBase::Interact(APawn* Player)
+void ANPCBase::InteractWith(APawn* Player)
 {
 	if (!Player || bTrading) return;
 	if (bInDialogue)

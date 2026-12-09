@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "GameplayTagContainer.h"
+#include "../Core/Interactable.h"
 #include "NPCBase.generated.h"
 
 class ATownZone;
@@ -23,16 +24,18 @@ enum class ENPCRole : uint8
  *  - Habitant : se promène dans la ville, fait des pauses, va aux lieux d'intérêt.
  *  - Marchand : reste à son poste ; "Commercer" ouvre l'interface de crafting avec SA table de recettes
  *    (une recette dont un ingrédient est PDA_Gold = un article à acheter).
- * Interaction : appeler InteractWith(Joueur) (le BP l'appelle depuis l'événement Interact de BPI_Interactable).
+ * Interaction : le joueur appelle Interact (IInteractable), qui appelle InteractWith.
  * Pendant le dialogue la caméra passe devant le visage du NPC, le joueur est caché et le NPC se tourne vers lui.
  */
 UCLASS()
-class KENSHILIKE_API ANPCBase : public ACharacter
+class KENSHILIKE_API ANPCBase : public ACharacter, public IInteractable
 {
 	GENERATED_BODY()
 
 public:
 	ANPCBase();
+
+	virtual void Interact(APawn* Player) override { InteractWith(Player); }
 
 	// ------------------------------------------------------------------ Identité
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC")

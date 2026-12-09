@@ -8,12 +8,14 @@ class ADirectionalLight;
 class ASkyLight;
 class AExponentialHeightFog;
 class APostProcessVolume;
+class UDirectionalLightComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDayPhaseChanged, int32, DayNumber);
 
 /**
  * Cycle jour / nuit.
  * Fait tourner le soleil (DirectionalLight du niveau) et baisse la lumière la nuit.
+ * La nuit, une lune (lumière directionnelle bleutée de l'acteur) prend le relais.
  * Le temps est exprimé en heures (0 - 24). Le jour 1 commence au lancement de la partie.
  *
  * Un seul acteur par niveau. S'il n'y en a pas, l'EnemySpawner en crée un automatiquement.
@@ -86,6 +88,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
 	float NightExposureBias = -1.8f;
 
+	// ---------- Lune ----------
+
+	/** Lumière de la lune : se lève au coucher du soleil et se couche à son lever. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DayNight|Moon")
+	TObjectPtr<UDirectionalLightComponent> MoonLight;
+
+	/** Intensité de la lune au plus haut (lux). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Moon", meta = (ClampMin = "0"))
+	float MoonIntensity = 1.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Moon")
+	FLinearColor MoonColor = FLinearColor(0.56f, 0.68f, 1.f);
+
+	/** Direction vers la lune (unitaire). */
+	UFUNCTION(BlueprintPure, Category = "DayNight|Moon")
+	FVector GetMoonDirection() const { return MoonDir; }
+
 	// ---------- Événements ----------
 
 	/** Appelé au lever du soleil (et au lancement si la partie commence de jour). */
@@ -138,4 +157,5 @@ protected:
 	FLinearColor BaseFogColor = FLinearColor::White;
 	FLinearColor BaseFogDirectionalColor = FLinearColor::White;
 	float BaseExposureBias = 0.f;
+	FVector MoonDir = FVector::UpVector;
 };

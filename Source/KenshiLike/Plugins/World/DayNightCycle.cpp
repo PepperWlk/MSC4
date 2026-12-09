@@ -8,11 +8,25 @@
 #include "Engine/PostProcessVolume.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "../VFX/KLVFXSettings.h"
 
 ADayNightCycle::ADayNightCycle()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickInterval = 0.f;
+
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	MoonLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("MoonLight"));
+	MoonLight->SetupAttachment(RootComponent);
+	MoonLight->SetMobility(EComponentMobility::Movable);
+	MoonLight->SetIntensity(0.f);
+	MoonLight->SetLightColor(MoonColor);
+	MoonLight->SetCastShadows(true);
+	MoonLight->bAtmosphereSunLight = false;   // le disque est dessiné par le ciel étoilé
 }
 
 ADayNightCycle* ADayNightCycle::Get(const UObject* WorldContext)
@@ -190,6 +204,25 @@ void ADayNightCycle::UpdateLighting()
 			FogComp->SetFogInscatteringColor(BaseFogColor * FogScale);
 			FogComp->SetDirectionalInscatteringColor(BaseFogDirectionalColor * DayFactor);
 		}
+	}
+
+	// Lune : même course que le soleil, décalée d'une demi-journée (au zénith à minuit).
+	const float MoonAngle = FMath::Fmod(SunAngle + 180.f, 360.f);
+	MoonDir = -FRotator(-MoonAngle, SunYaw, 0.f).Vector();
+	const float MoonUp = FMath::SmoothStep(-0.04f, 0.18f, static_cast<float>(MoonDir.Z));
+	const float NightFactor = 1.f - DayFactor;
+
+	if (MoonLight)
+	{
+		MoonLight->SetWorldRotation((-MoonDir).Rotation());
+		MoonLight->SetLightColor(MoonColor);
+		MoonLight->SetIntensity(MoonIntensity * MoonUp * NightFactor);
+	}
+
+	if (UMaterialParameterCollection* MPC = UKLVFXSettings::Get()->AtmosphereCollection.LoadSynchronous())
+	{
+		UKismetMaterialLibrary::SetVectorParameterValue(this, MPC, TEXT("MoonDir"),
+			FLinearColor(MoonDir.X, MoonDir.Y, MoonDir.Z, MoonUp * NightFactor));
 	}
 
 	if (PostProcess)

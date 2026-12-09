@@ -1,57 +1,92 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "Engine/Texture2D.h"
+#include "../../Stats/StatTypes.h"
 #include "ItemDefinitionBase.generated.h"
 
-// Classe de base C++ pour PDA_ItemDefinition (Blueprint).
-// Aucune variable ici : tes données BP existantes restent intactes.
-// Le BP surcharge simplement ces 3 fonctions (Override > ...).
+// Remplace l'enum BP E_ItemType
+UENUM(BlueprintType)
+enum class EItemType : uint8
+{
+	Weapon     UMETA(DisplayName = "Arme"),
+	Armor      UMETA(DisplayName = "Armure"),
+	Consumable UMETA(DisplayName = "Consommable"),
+	Material   UMETA(DisplayName = "Matériau"),
+	Quest      UMETA(DisplayName = "Quête"),
+	Misc       UMETA(DisplayName = "Divers")
+};
+
+// Remplace l'enum BP E_ItemRarity
+UENUM(BlueprintType)
+enum class EItemRarity : uint8
+{
+	Common    UMETA(DisplayName = "Commun"),
+	Uncommon  UMETA(DisplayName = "Peu commun"),
+	Rare      UMETA(DisplayName = "Rare"),
+	Epic      UMETA(DisplayName = "Épique"),
+	Legendary UMETA(DisplayName = "Légendaire"),
+	Dev       UMETA(DisplayName = "Dev")
+};
+
+// Définition d'un objet (PDA_ItemDefinition n'est plus qu'un Blueprint vide qui en hérite).
 UCLASS(Abstract, BlueprintType)
-class UItemDefinitionBase : public UPrimaryDataAsset
+class KENSHILIKE_API UItemDefinitionBase : public UPrimaryDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Item")
-	FText GetDisplayName() const;
-	virtual FText GetDisplayName_Implementation() const { return FText::GetEmpty(); }
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	FName ItemID;
 
-	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Item")
-	UTexture2D* GetIcon() const;
-	virtual UTexture2D* GetIcon_Implementation() const { return nullptr; }
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	FText DisplayName;
 
-	// Texte multi-lignes affiché dans le panneau de stats de l'établi
-	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Item")
-	FText GetStatsText() const;
-	virtual FText GetStatsText_Implementation() const { return FText::GetEmpty(); }
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (MultiLine = "true"))
+	FText Description;
 
-	// Taille max d'un stack pour cet item. 0 = utiliser MaxStack du composant d'inventaire.
-	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Item")
-	int32 GetMaxStack() const;
-	virtual int32 GetMaxStack_Implementation() const { return 0; }
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	TObjectPtr<UTexture2D> Icon;
+
+	// Taille max d'un stack. 0 = utiliser MaxStack du composant d'inventaire.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0"))
+	int32 MaxStack = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0"))
+	float Weight = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	EItemType ItemType = EItemType::Misc;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	EItemRarity Rarity = EItemRarity::Common;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Équipement")
+	EEquipSlot EquipSlot = EEquipSlot::None;
+
+	// Bonus appliqués à la progression quand l'objet est équipé (SourceId est rempli automatiquement)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Équipement")
+	TArray<FStatModifier> StatModifiers;
 
 	// Monnaie (ex. PDA_Gold) : le joueur ne la range pas dans une case, elle est comptée dans sa bourse.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
 	bool bIsCurrency = false;
 
-	// --- Lecture des variables du PDA Blueprint (par nom), pour l'interface ---
 	UFUNCTION(BlueprintPure, Category = "Item")
-	float GetItemWeight() const;          // variable "Weight"
+	FText GetDisplayName() const { return DisplayName; }
 
 	UFUNCTION(BlueprintPure, Category = "Item")
-	int32 GetEquipSlotIndex() const;      // E_EquipSlot : 0 = aucun, 1 Tête, 2 Torse, 3 Arme, 4-5 Accessoires
+	UTexture2D* GetIcon() const { return Icon; }
 
+	// Texte affiché dans le panneau de stats de l'établi / de l'inventaire
 	UFUNCTION(BlueprintPure, Category = "Item")
-	int32 GetItemTypeIndex() const;       // E_ItemType : 0 Arme, 1 Armure, 2 Consommable, 3 Matériau, 4 Quête, 5 Divers
+	FText GetStatsText() const;
 
-	UFUNCTION(BlueprintPure, Category = "Item")
-	int32 GetRarityIndex() const;         // E_ItemRarity : 0 Commun ... 4 Légendaire, 5 Dev
-
-	UFUNCTION(BlueprintPure, Category = "Item")
-	FText GetDescriptionText() const;     // variable "Description"
-
-private:
-	int32 ReadIntVariable(FName Name, int32 Default) const;
+	// --- Accès par index, utilisés par l'écran d'inventaire ---
+	float GetItemWeight() const { return Weight; }
+	int32 GetEquipSlotIndex() const { return static_cast<int32>(EquipSlot); }
+	int32 GetItemTypeIndex() const { return static_cast<int32>(ItemType); }
+	int32 GetRarityIndex() const { return static_cast<int32>(Rarity); }
+	FText GetDescriptionText() const { return Description; }
 };

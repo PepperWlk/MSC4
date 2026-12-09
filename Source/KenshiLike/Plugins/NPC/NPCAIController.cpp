@@ -1,6 +1,8 @@
 #include "NPCAIController.h"
 #include "NPCBase.h"
 #include "TownZone.h"
+#include "../World/DayNightCycle.h"
+#include "../World/KLCampfire.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Engine/World.h"
 
@@ -40,6 +42,7 @@ void ANPCAIController::Tick(float DeltaSeconds)
 	{
 		// Après une discussion, on reprend ses affaires tranquillement
 		bWasInDialogue = false;
+		if (Campfire.IsValid()) LeaveCampfire(); // il retournera s'asseoir
 		StartIdle(NPC, Now);
 	}
 
@@ -55,8 +58,52 @@ void ANPCAIController::StartIdle(ANPCBase* NPC, float Now)
 	IdleUntil = Now + FMath::FRandRange(NPC->MinIdleTime, FMath::Max(NPC->MinIdleTime, NPC->MaxIdleTime));
 }
 
+bool ANPCAIController::TickCampfire(ANPCBase* NPC, float Now)
+{
+	const ADayNightCycle* Cycle = ADayNightCycle::Get(this);
+	const bool bNight = Cycle && !Cycle->IsDaytime();
+
+	if (AKLCampfire* Fire = Campfire.Get())
+	{
+		if (!bNight || !Fire->IsLit())
+		{
+			// Le jour se lève ou le feu s'éteint : on reprend sa journée
+			LeaveCampfire();
+			StartIdle(NPC, Now);
+			return false;
+		}
+		return true; // en route vers le feu, ou assis devant
+	}
+
+	if (!bNight || Now < NextCampfireSearch) return false;
+	NextCampfireSearch = Now + FMath::FRandRange(4.f, 9.f);
+
+	FVector Seat;
+	FRotator Facing;
+	if (AKLCampfire* Fire = AKLCampfire::ClaimSeat(NPC, CampfireSearchRadius, Seat, Facing))
+	{
+		if (MoveToLocation(Seat, 25.f, true, true, true, false) == EPathFollowingRequestResult::RequestSuccessful)
+		{
+			Campfire = Fire;
+			bMoving = true;
+			SetFocalPoint(Fire->GetActorLocation(), EAIFocusPriority::Gameplay);
+			return true;
+		}
+		AKLCampfire::ReleaseSeat(NPC);
+	}
+	return false;
+}
+
+void ANPCAIController::LeaveCampfire()
+{
+	if (APawn* P = GetPawn()) AKLCampfire::ReleaseSeat(P);
+	Campfire.Reset();
+	ClearFocus(EAIFocusPriority::Gameplay);
+}
+
 void ANPCAIController::TickVillager(ANPCBase* NPC, float Now)
 {
+	if (TickCampfire(NPC, Now)) return;
 	if (bMoving || Now < IdleUntil || !NPC->Town) return;
 
 	FVector Dest;
@@ -99,6 +146,10 @@ void ANPCAIController::TickMerchant(ANPCBase* NPC, float Now)
 void ANPCAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
 {
 	Super::OnMoveCompleted(RequestID, Result);
+	if (!Result.IsSuccess() && Campfire.IsValid())
+	{
+		LeaveCampfire(); // chemin bloqué : il retentera plus tard
+	}
 	if (ANPCBase* NPC = Cast<ANPCBase>(GetPawn()))
 		StartIdle(NPC, GetWorld()->GetTimeSeconds());
 }

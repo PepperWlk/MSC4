@@ -1,5 +1,6 @@
 #include "EnemySpawner.h"
 #include "Base/EnemyBase.h"
+#include "../VFX/KLVFX.h"
 #include "../World/DayNightCycle.h"
 #include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
@@ -136,6 +137,7 @@ bool AEnemySpawner::SpawnWave()
 		{
 			++AliveEnemies;
 			++Spawned;
+			UKLVFX::Play(this, EKLVFX::SpawnPop, SpawnPos - FVector(0.f, 0.f, 60.f), FRotator::ZeroRotator, 0.8f, false);
 			Enemy->OnDestroyed.AddDynamic(this, &AEnemySpawner::OnEnemyDestroyed);
 		}
 	}

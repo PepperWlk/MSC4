@@ -37,7 +37,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory", meta = (ClampMin = "1"))
 	int32 MaxSlots = 20;
 
-	// Utilisé si l'item ne définit pas son propre stack (GetMaxStack() <= 0)
+	// Taille max d'un stack, pour les objets qui ne définissent pas la leur (MaxStack = 0)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory", meta = (ClampMin = "1"))
 	int32 MaxStack = 99;
 
@@ -109,6 +109,10 @@ public:
 	// Tout ou rien : retourne false sans rien retirer si la quantité n'est pas disponible
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool RemoveItem(UItemDefinitionBase* Item, int32 Quantity);
+
+	// Vide une case (ex. transfert vers un autre inventaire)
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void ClearSlot(int32 SlotIndex);
 
 	// --- C++ uniquement ---
 	bool CanAddItem(const UItemDefinitionBase* Item, int32 Quantity) const;

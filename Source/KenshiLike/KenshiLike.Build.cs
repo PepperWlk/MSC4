@@ -20,6 +20,9 @@ public class KenshiLike : ModuleRules
 			"Slate",
 			"SlateCore",
 			"GameplayTags",
+			"EnhancedInput",
+			"Niagara",
+			"DeveloperSettings",
 		});
 
         PrivateDependencyModuleNames.AddRange(new string[] { "AIModule" });

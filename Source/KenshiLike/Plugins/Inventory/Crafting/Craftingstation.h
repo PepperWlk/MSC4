@@ -3,19 +3,21 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GameplayTagContainer.h"
+#include "../../Core/Interactable.h"
 #include "CraftingStation.generated.h"
 
 class UDataTable;
 class UCraftingWidget;
 
 UCLASS()
-class ACraftingStation : public AActor
+class KENSHILIKE_API ACraftingStation : public AActor, public IInteractable
 {
 	GENERATED_BODY()
 
 public:
-	// À appeler depuis TON système d'interaction
-	UFUNCTION(BlueprintCallable)
+	virtual void Interact(APawn* Player) override { InteractBehavior(Player); }
+
+	UFUNCTION(BlueprintCallable, Category = "Crafting")
 	void InteractBehavior(APawn* Interactor);
 
 protected:

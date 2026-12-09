@@ -5,6 +5,7 @@
 #include "EnemyBase.generated.h"
 
 class AEnemyProjectile;
+class UWidgetComponent;
 
 UENUM(BlueprintType)
 enum class EEnemyType : uint8
@@ -27,6 +28,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy")
 	float MaxHealth = 50.f;
+
+	/** XP donnée au joueur à la mort de l'ennemi. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy")
+	float XPReward = 25.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy")
 	float AttackDamage = 10.f;
@@ -51,6 +56,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Movement")
 	float RangedWalkSpeed = 300.f;
 
+	/** Durée d'affichage du nombre de dégâts (WidgetComponent du Blueprint, widget UDamageNumberWidget). */
+	UPROPERTY(EditAnywhere, Category = "Enemy|UI")
+	float DamageNumberDuration = 0.6f;
+
+	/** Composants du Blueprint à accrocher à un socket du mesh au démarrage : nom du composant -> socket. */
+	UPROPERTY(EditDefaultsOnly, Category = "Enemy|Visual")
+	TMap<FName, FName> SocketAttachments;
+
 	// --- API utilisée par l'IA ---
 	bool CanAttack() const;
 	void PerformAttack(AActor* Target);
@@ -68,7 +81,14 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
-	void Die();
+	void Die(AController* Killer);
+
+	/** Impact, flash du mesh et, au coup fatal, explosion de poussière + ralenti. */
+	void PlayHitFeedback(float Damage, const AActor* Causer, bool bKillingBlow);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidgetComponent> CachedDamageWidget;
+	FTimerHandle DamageWidgetTimer;
 
 	float Health = 0.f;
 	float LastAttackTime = -1000.f;

@@ -1,0 +1,197 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "StormSpawner.generated.h"
+
+class ASandBubble;
+class UNiagaraSystem;
+class UNiagaraComponent;
+class AExponentialHeightFog;
+
+/**
+ * Tempêtes de sable périodiques autour du joueur (parent de BP_StormSpawner).
+ * Chaque tempête fait apparaître une vague d'ennemis, un groupe à la fois, chacun dans une bulle de sable.
+ */
+UCLASS()
+class KENSHILIKE_API AStormSpawner : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AStormSpawner();
+
+	// ------------------------------------------------------------------ Rythme
+	UPROPERTY(EditAnywhere, Category = "Storm|Timing", meta = (ClampMin = "0"))
+	float FirstStormDelay = 8.f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Timing", meta = (ClampMin = "0"))
+	float StormIntervalMin = 45.f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Timing", meta = (ClampMin = "0"))
+	float StormIntervalMax = 90.f;
+
+	/** Délai entre l'arrivée de la poussière et le premier ennemi. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Timing", meta = (ClampMin = "0"))
+	float StormWarningTime = 1.f;
+
+	/** Durée sur laquelle la vague est répartie. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Timing", meta = (ClampMin = "0"))
+	float StormSpawnDuration = 2.5f;
+
+	// ------------------------------------------------------------------ Vague
+	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
+	int32 EnemiesPerStormMin = 6;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
+	int32 EnemiesPerStormMax = 10;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
+	float SpawnRadiusMin = 900.f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
+	float SpawnRadiusMax = 1900.f;
+
+	/** Pas de nouvelle tempête tant qu'il reste au moins autant d'ennemis vivants. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
+	int32 MaxAliveEnemies = 24;
+
+	// ------------------------------------------------------------------ Types d'ennemis (poids relatifs)
+	UPROPERTY(EditAnywhere, Category = "Storm|Types", meta = (ClampMin = "0"))
+	float WeightAnimal = 0.4f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Types", meta = (ClampMin = "0"))
+	float WeightMelee = 0.35f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Types", meta = (ClampMin = "0"))
+	float WeightRanged = 0.25f;
+
+	/** Les animaux arrivent en meute de cette taille. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Types", meta = (ClampMin = "1"))
+	int32 AnimalPackSize = 3;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Types")
+	TSubclassOf<AActor> AnimalClass;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Types")
+	TSubclassOf<AActor> MeleeClass;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Types")
+	TSubclassOf<AActor> RangedClass;
+
+	// ------------------------------------------------------------------ Effets
+	UPROPERTY(EditAnywhere, Category = "Storm|Effects")
+	TSubclassOf<ASandBubble> BubbleClass;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Effects")
+	TObjectPtr<UNiagaraSystem> StormDustEffect;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Effects", meta = (ClampMin = "0"))
+	float BubbleRadiusMin = 150.f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Effects", meta = (ClampMin = "0"))
+	float BubbleRadiusMax = 230.f;
+
+	// ------------------------------------------------------------------ Ambiance de la tempête
+	/** Brouillard du niveau. Trouvé automatiquement si vide. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere")
+	TObjectPtr<AExponentialHeightFog> Fog;
+
+	/** Densité du brouillard au plus fort de la tempête, en multiple de la densité normale. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "1"))
+	float StormFogDensityMultiplier = 6.f;
+
+	/** Extinction du brouillard volumétrique au plus fort de la tempête (multiple). */
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "1"))
+	float StormVolumetricMultiplier = 4.f;
+
+	/** Teinte du brouillard au plus fort de la tempête (plus sombre, plus rouge). */
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere")
+	FLinearColor StormFogTint = FLinearColor(0.75f, 0.5f, 0.32f);
+
+	/** Montée de la tempête avant la première bulle. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "0.1"))
+	float StormFadeIn = 3.5f;
+
+	/** Durée pendant laquelle la tempête reste au maximum après la dernière bulle. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "0"))
+	float StormLinger = 8.f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "0.1"))
+	float StormFadeOut = 7.f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "0"))
+	float LightningIntervalMin = 1.8f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "0"))
+	float LightningIntervalMax = 4.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "0"))
+	float LightningRadiusMin = 1800.f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "0"))
+	float LightningRadiusMax = 5000.f;
+
+	/** 0 = calme, 1 = tempête au maximum. */
+	// ---------- Tempête rouge : plus rare, plus dense, plus dangereuse ----------
+
+	/** Probabilité qu'une tempête soit une tempête rouge (0 - 1). */
+	UPROPERTY(EditAnywhere, Category = "Storm|Red storm", meta = (ClampMin = "0", ClampMax = "1"))
+	float RedStormChance = 0.15f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Red storm")
+	FLinearColor RedStormFogTint = FLinearColor(0.95f, 0.32f, 0.16f);
+
+	/** Multiplicateur de densité du brouillard et du nombre d'ennemis. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Red storm", meta = (ClampMin = "1"))
+	float RedStormDensityScale = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Storm|Red storm", meta = (ClampMin = "1"))
+	float RedStormEnemyScale = 1.5f;
+
+	UFUNCTION(BlueprintPure, Category = "Storm")
+	float GetStormIntensity() const { return Intensity; }
+
+	UFUNCTION(BlueprintPure, Category = "Storm")
+	bool IsRedStorm() const { return bRedStorm; }
+
+	/** Multiplicateur de densité du brouillard hors tempête (brume du matin, nuit claire). Voir AKLWeather. */
+	UFUNCTION(BlueprintCallable, Category = "Storm")
+	void SetAmbientFogScale(float Scale);
+
+	virtual void Tick(float DeltaSeconds) override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	void StartStorm();
+	void SpawnTick();
+	void ScheduleNext();
+	void SpawnOneGroup();
+	void SpawnGroup(TSubclassOf<AActor> EnemyClass, int32 Count, const FVector& Location);
+
+	void SpawnLightning();
+	void ApplyAtmosphere();
+
+	int32 WaveSize = 0;
+	int32 WaveRemaining = 0;
+	FTimerHandle StormTimer;
+
+	// Ambiance : Intensity va vers TargetIntensity à la vitesse de montée / descente
+	float Intensity = 0.f;
+	float TargetIntensity = 0.f;
+	float CalmAt = -1.f;
+	float NextLightning = 0.f;
+	float BaseFogDensity = 0.f;
+	float BaseSecondFogDensity = 0.f;
+	float BaseVolumetricExtinction = 1.f;
+	FLinearColor BaseFogAlbedo = FLinearColor::White;
+	bool bHasBaseFog = false;
+	bool bRedStorm = false;
+	float AmbientFogScale = 1.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> LocalStorm;
+};

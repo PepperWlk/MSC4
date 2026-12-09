@@ -7,8 +7,6 @@
 class UTexture2D;
 class UTextBlock;
 class UWidgetTree;
-class AActor;
-class UActorComponent;
 
 /**
  * Style commun de l'interface (inventaire, HUD, barre de techniques) :
@@ -71,14 +69,4 @@ namespace KLUI
 
 	/** "1 234" : nombre entier avec séparateur de milliers. */
 	FText Number(double Value);
-
-	// ------------------------------------------------------------------ Réflexion
-	/** Lit une variable numérique (int, float, double, byte/enum) d'un objet, Blueprint compris. */
-	bool ReadNumber(const UObject* Object, FName Property, double& OutValue);
-
-	/** Cherche la variable sur l'acteur puis sur ses composants. */
-	double ReadActorNumber(const AActor* Actor, FName Property, double Default = 0.0);
-
-	/** Premier composant de l'acteur qui possède la fonction donnée (ex. EquipItem du BP_EquipmentComponent). */
-	UActorComponent* FindComponentWithFunction(const AActor* Actor, FName Function);
 }

@@ -1,6 +1,8 @@
 #include "PlayerVitalsWidget.h"
 #include "KLUIStyle.h"
+#include "../Player/PlayerStatsComponent.h"
 #include "../Player/StatusIconsWidget.h"
+#include "../Stats/ProgressionComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -208,13 +210,17 @@ void UPlayerVitalsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 	const APawn* Pawn = GetOwningPlayerPawn();
 	if (!Pawn) return;
 
-	const float HP = static_cast<float>(ReadActorNumber(Pawn, TEXT("CurrentHealth")));
-	const float MaxHP = static_cast<float>(ReadActorNumber(Pawn, TEXT("MaxHealth"), 100.0));
-	const float SP = static_cast<float>(ReadActorNumber(Pawn, TEXT("CurrentStamina")));
-	const float MaxSP = static_cast<float>(ReadActorNumber(Pawn, TEXT("MaxStamina"), 100.0));
-	const float XP = static_cast<float>(ReadActorNumber(Pawn, TEXT("CurrentXP")));
-	const float XPNext = static_cast<float>(ReadActorNumber(Pawn, TEXT("XPToNext"), 100.0));
-	const int32 Level = static_cast<int32>(FMath::RoundToInt64(ReadActorNumber(Pawn, TEXT("Level"), 1.0)));
+	const UProgressionComponent* Prog = Pawn->FindComponentByClass<UProgressionComponent>();
+	const UPlayerStatsComponent* Stats = Pawn->FindComponentByClass<UPlayerStatsComponent>();
+	if (!Prog) return;
+
+	const float HP = Prog->CurrentHealth;
+	const float MaxHP = Prog->MaxHealth;
+	const float SP = Stats ? Stats->CurrentStamina : 0.f;
+	const float MaxSP = Stats ? Stats->MaxStamina : Prog->MaxStamina;
+	const float XP = Prog->CurrentXP;
+	const float XPNext = Prog->XPToNext;
+	const int32 Level = Prog->Level;
 
 	UpdateBar(HealthBar, HP, MaxHP, InDeltaTime, MaxHP > 0.f && HP / MaxHP < 0.25f);
 	UpdateBar(StaminaBar, SP, MaxSP, InDeltaTime, false);

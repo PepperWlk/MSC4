@@ -5,6 +5,8 @@
 #include "TaijutsuComponent.generated.h"
 
 class ACharacter;
+class AKLPlayerCharacter;
+class UProgressionComponent;
 class AEnemyBase;
 class UAnimSequenceBase;
 class UTexture2D;
@@ -110,7 +112,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnTaijutsuSkillFailed, int32, Skil
  * Techniques de taijutsu (style NarutoRP) : 9 techniques sur une barre,
  * débloquées petit à petit avec le niveau, lancées avec & é " ' ( - è _ ç (ou 1-9).
  *
- * Le combo de base (clic gauche), l'esquive et la garde restent gérés par le Blueprint du personnage.
+ * Le combo de base (clic gauche), l'esquive et la garde sont gérés par AKLPlayerCharacter.
  */
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class KENSHILIKE_API UTaijutsuComponent : public UActorComponent
@@ -196,6 +198,8 @@ protected:
 	void PlayAnim(const FTaijutsuSkill& Skill, UAnimSequenceBase* Override = nullptr, float RateOverride = 0.f);
 	void FaceCameraDirection();
 	FVector GetForward2D() const;
+	FVector GetFeetLocation() const;
+	FVector GetFrontLocation(float Distance) const;
 
 	/** Ennemis vivants dans un rayon, éventuellement limités à un cône devant le joueur. */
 	TArray<AEnemyBase*> FindEnemies(const FVector& Center, float Radius, float ConeHalfAngleDeg = 180.f) const;
@@ -205,8 +209,6 @@ protected:
 	void HitStop(float Scale = 0.1f, float RealSeconds = 0.06f);
 
 	float GetDamageMultiplier() const;
-	void SetOwnerBool(FName Property, bool bValue);
-	bool GetOwnerBool(FName Property) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ACharacter> Character;
@@ -218,7 +220,10 @@ protected:
 	TObjectPtr<UPlayerLocomotionComponent> Locomotion;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UActorComponent> Progression;
+	TObjectPtr<UProgressionComponent> Progression;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AKLPlayerCharacter> Player;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputComponent> SkillInput;
@@ -238,6 +243,10 @@ protected:
 	void SetIgnoreRootMotion(bool bIgnore);
 	bool bRootMotionOverridden = false;
 	uint8 SavedRootMotionMode = 0;
+
+	/** Aura de la technique "Ouverture des portes", tant qu'elle dure. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UNiagaraComponent> GatesAura;
 
 	TArray<FTimerHandle> ActiveTimers;
 	FTimerHandle HitStopTimer;

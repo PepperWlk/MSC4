@@ -2,6 +2,11 @@
 #include "../EnemyPlugins/Base/EnemyBase.h"
 #include "../Player/PlayerStatsComponent.h"
 #include "../Player/PlayerLocomotionComponent.h"
+#include "../Player/KLPlayerCharacter.h"
+#include "../Stats/ProgressionComponent.h"
+#include "../VFX/KLVFX.h"
+#include "NiagaraComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -122,16 +127,8 @@ void UTaijutsuComponent::BeginPlay()
 	Stats = Character->FindComponentByClass<UPlayerStatsComponent>();
 	Locomotion = Character->FindComponentByClass<UPlayerLocomotionComponent>();
 
-	// Composant de progression (Blueprint) : on le reconnaît à ses variables Level et DamageMultiplier
-	for (UActorComponent* Comp : Character->GetComponents())
-	{
-		if (Comp && Comp->GetClass()->FindPropertyByName(TEXT("Level")) &&
-			Comp->GetClass()->FindPropertyByName(TEXT("DamageMultiplier")))
-		{
-			Progression = Comp;
-			break;
-		}
-	}
+	Progression = Character->FindComponentByClass<UProgressionComponent>();
+	Player = Cast<AKLPlayerCharacter>(Character);
 
 	CooldownEnd.Init(0.f, Skills.Num());
 	LastKnownLevel = GetPlayerLevel();
@@ -201,30 +198,12 @@ void UTaijutsuComponent::TryBindKeys()
 // ---------------------------------------------------------------------------
 int32 UTaijutsuComponent::GetPlayerLevel() const
 {
-	if (Progression)
-	{
-		if (const FNumericProperty* Prop = CastField<FNumericProperty>(Progression->GetClass()->FindPropertyByName(TEXT("Level"))))
-		{
-			const void* Ptr = Prop->ContainerPtrToValuePtr<void>(Progression);
-			return Prop->IsInteger() ? static_cast<int32>(Prop->GetSignedIntPropertyValue(Ptr))
-			                         : FMath::FloorToInt(Prop->GetFloatingPointPropertyValue(Ptr));
-		}
-	}
-	return 1;
+	return Progression ? Progression->Level : 1;
 }
 
 float UTaijutsuComponent::GetDamageMultiplier() const
 {
-	float Mult = 1.f;
-	if (Progression)
-	{
-		if (const FNumericProperty* Prop = CastField<FNumericProperty>(Progression->GetClass()->FindPropertyByName(TEXT("DamageMultiplier"))))
-		{
-			const void* Ptr = Prop->ContainerPtrToValuePtr<void>(Progression);
-			Mult = Prop->IsFloatingPoint() ? static_cast<float>(Prop->GetFloatingPointPropertyValue(Ptr))
-			                               : static_cast<float>(Prop->GetSignedIntPropertyValue(Ptr));
-		}
-	}
+	float Mult = Progression ? Progression->DamageMultiplier : 1.f;
 	if (IsGatesActive()) Mult *= 1.5f;
 	return FMath::Max(Mult, 0.f);
 }
@@ -256,23 +235,6 @@ bool UTaijutsuComponent::HasEnoughStamina(int32 Index) const
 	return !Skills.IsValidIndex(Index) || !Stats || Stats->CurrentStamina >= Skills[Index].StaminaCost;
 }
 
-bool UTaijutsuComponent::GetOwnerBool(FName Property) const
-{
-	if (const FBoolProperty* Prop = Character ? CastField<FBoolProperty>(Character->GetClass()->FindPropertyByName(Property)) : nullptr)
-	{
-		return Prop->GetPropertyValue_InContainer(Character);
-	}
-	return false;
-}
-
-void UTaijutsuComponent::SetOwnerBool(FName Property, bool bValue)
-{
-	if (FBoolProperty* Prop = Character ? CastField<FBoolProperty>(Character->GetClass()->FindPropertyByName(Property)) : nullptr)
-	{
-		Prop->SetPropertyValue_InContainer(Character, bValue);
-	}
-}
-
 void UTaijutsuComponent::CheckUnlocks()
 {
 	const int32 Level = GetPlayerLevel();
@@ -297,7 +259,7 @@ void UTaijutsuComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	TryBindKeys();
 	CheckUnlocks();
 
-	// Fin de la technique : on rend le root motion aux animations (combo de base du Blueprint)
+	// Fin de la technique : on rend le root motion aux animations (combo de base du personnage)
 	if (bRootMotionOverridden && GetWorld()->GetTimeSeconds() >= BusyUntil + 0.25f && PendingSlamSkill == INDEX_NONE)
 	{
 		SetIgnoreRootMotion(false);
@@ -316,6 +278,8 @@ void UTaijutsuComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 
 			const FVector Loc = Character->GetActorLocation();
 			PlayAnim(Skill, TaijutsuAnims::Load(TaijutsuAnims::Charged), 2.5f);
+			UKLVFX::Play(this, EKLVFX::SkillSlam, GetFeetLocation(), FRotator::ZeroRotator, Skill.Radius / 300.f);
+			UKLVFX::SpawnCrater(this, GetFeetLocation(), Skill.Radius * 0.55f);
 			for (AEnemyBase* Enemy : FindEnemies(Loc, Skill.Radius))
 			{
 				HitEnemy(Enemy, Skill.Damage, Enemy->GetActorLocation() - Loc, Skill.Knockback, Skill.LaunchUp, Skill.StunDuration);
@@ -339,7 +303,7 @@ bool UTaijutsuComponent::UseSkill(int32 Index)
 	}
 
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (GetOwnerBool(TEXT("bDead")) || Now < BusyUntil || PendingSlamSkill != INDEX_NONE)
+	if ((Player && Player->IsDead()) || Now < BusyUntil || PendingSlamSkill != INDEX_NONE)
 	{
 		OnSkillFailed.Broadcast(Index, ETaijutsuFailReason::Busy);
 		return false;
@@ -458,6 +422,16 @@ TArray<AEnemyBase*> UTaijutsuComponent::FindEnemies(const FVector& Center, float
 	return Result;
 }
 
+FVector UTaijutsuComponent::GetFeetLocation() const
+{
+	return Character->GetActorLocation() - FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+}
+
+FVector UTaijutsuComponent::GetFrontLocation(float Distance) const
+{
+	return Character->GetActorLocation() + GetForward2D() * Distance;
+}
+
 void UTaijutsuComponent::HitEnemy(AEnemyBase* Enemy, float Damage, const FVector& PushDir, float Knockback, float LaunchUp, float Stun)
 {
 	if (!Enemy || Enemy->IsDead()) return;
@@ -519,6 +493,7 @@ void UTaijutsuComponent::DoDashStrike(const FTaijutsuSkill& Skill)
 	{
 		TAIJUTSU_AFTER(DashTime * i / Steps, ([this, Skill, Dir, AlreadyHit]()
 		{
+			UKLVFX::Play(this, EKLVFX::SkillDash, GetFeetLocation(), Dir.Rotation(), 1.f, false);
 			for (AEnemyBase* Enemy : FindEnemies(Character->GetActorLocation(), Skill.Radius))
 			{
 				if (AlreadyHit->Contains(Enemy)) continue;
@@ -543,6 +518,7 @@ void UTaijutsuComponent::DoSpinKick(const FTaijutsuSkill& Skill)
 	TAIJUTSU_AFTER(0.18f, ([this, Skill]()
 	{
 		const FVector Loc = Character->GetActorLocation();
+		UKLVFX::Play(this, EKLVFX::SkillSpin, GetFeetLocation(), FRotator::ZeroRotator, Skill.Radius / 250.f);
 		const TArray<AEnemyBase*> Hit = FindEnemies(Loc, Skill.Radius);
 		for (AEnemyBase* Enemy : Hit)
 		{
@@ -561,6 +537,7 @@ void UTaijutsuComponent::DoRisingUppercut(const FTaijutsuSkill& Skill)
 	TAIJUTSU_AFTER(0.2f, ([this, Skill]()
 	{
 		const TArray<AEnemyBase*> Hit = FindEnemies(Character->GetActorLocation(), Skill.Range, 60.f);
+		UKLVFX::Play(this, EKLVFX::SkillUppercut, GetFrontLocation(90.f), FRotator(90.f, 0.f, 0.f));
 		for (AEnemyBase* Enemy : Hit)
 		{
 			HitEnemy(Enemy, Skill.Damage, GetForward2D(), Skill.Knockback, Skill.LaunchUp, Skill.StunDuration);
@@ -591,7 +568,11 @@ void UTaijutsuComponent::DoFlurry(const FTaijutsuSkill& Skill)
 				HitEnemy(Enemy, bLast ? Skill.Damage * 3.f : Skill.Damage, GetForward2D(),
 					bLast ? Skill.Knockback : 120.f, bLast ? Skill.LaunchUp : 0.f, Skill.StunDuration);
 			}
-			if (bLast) HitStop(0.1f, 0.07f);
+			if (bLast)
+			{
+				UKLVFX::Play(this, EKLVFX::SkillFlurryFinish, GetFrontLocation(110.f), GetForward2D().Rotation());
+				HitStop(0.1f, 0.07f);
+			}
 		}));
 	}
 }
@@ -614,9 +595,11 @@ void UTaijutsuComponent::DoAxeKick(const FTaijutsuSkill& Skill)
 void UTaijutsuComponent::DoIronStance(const FTaijutsuSkill& Skill)
 {
 	PlayAnim(Skill);
-	SetOwnerBool(TEXT("bInvulnerable"), true);
+	if (Player) Player->SetInvulnerable(true);
 
 	const FVector Loc = Character->GetActorLocation();
+	UKLVFX::Play(this, EKLVFX::SkillIronWave, GetFeetLocation(), FRotator::ZeroRotator, Skill.Radius / 300.f);
+	UKLVFX::SpawnCrater(this, GetFeetLocation(), Skill.Radius * 0.4f);
 	for (AEnemyBase* Enemy : FindEnemies(Loc, Skill.Radius))
 	{
 		HitEnemy(Enemy, Skill.Damage, Enemy->GetActorLocation() - Loc, Skill.Knockback, Skill.LaunchUp, Skill.StunDuration);
@@ -624,7 +607,7 @@ void UTaijutsuComponent::DoIronStance(const FTaijutsuSkill& Skill)
 
 	TAIJUTSU_AFTER(FMath::Max(Skill.Duration, 0.1f), ([this]()
 	{
-		SetOwnerBool(TEXT("bInvulnerable"), false);
+		if (Player) Player->SetInvulnerable(false);
 	}));
 }
 
@@ -688,6 +671,9 @@ void UTaijutsuComponent::DoLotus(const FTaijutsuSkill& Skill)
 			HitEnemy(WeakTarget.Get(), Skill.Damage * 0.75f, WeakTarget->GetActorLocation() - Character->GetActorLocation(),
 				Skill.Knockback, 150.f, Skill.StunDuration);
 		}
+		UKLVFX::Play(this, EKLVFX::SkillLotusImpact, FVector(Center.X, Center.Y, GetFeetLocation().Z));
+		UKLVFX::SpawnCrater(this, FVector(Center.X, Center.Y, GetFeetLocation().Z), 160.f);
+
 		// Petite onde autour du point d'impact
 		for (AEnemyBase* Enemy : FindEnemies(Center, Skill.Radius))
 		{
@@ -708,9 +694,20 @@ void UTaijutsuComponent::DoGates(const FTaijutsuSkill& Skill)
 	if (Locomotion) Locomotion->SkillSpeedMultiplier = 1.25f;
 	if (Stats) Stats->ModifyFatigue(15.f);
 
+	// Aura tant que les portes sont ouvertes
+	if (GatesAura) GatesAura->DestroyComponent();
+	GatesAura = UKLVFX::PlayAttached(EKLVFX::SkillGatesAura, Character->GetMesh(), NAME_None, FVector::ZeroVector, 1.f, false);
+	UKLVFX::PlayShake(this, EKLVFX::SkillIronWave, Character->GetActorLocation(), 0.6f);
+
 	TAIJUTSU_AFTER(Skill.Duration, ([this]()
 	{
 		if (Locomotion) Locomotion->SkillSpeedMultiplier = 1.f;
+		if (GatesAura)
+		{
+			GatesAura->Deactivate();
+			GatesAura->SetAutoDestroy(true);
+			GatesAura = nullptr;
+		}
 	}));
 }
 
@@ -722,6 +719,7 @@ void UTaijutsuComponent::DoTigerBlast(const FTaijutsuSkill& Skill)
 	TAIJUTSU_AFTER(0.55f, ([this, Skill]()
 	{
 		Character->LaunchCharacter(GetForward2D() * 400.f, true, false);
+		UKLVFX::Play(this, EKLVFX::SkillTigerBlast, GetFrontLocation(Skill.Range * 0.4f), GetForward2D().Rotation(), Skill.Range / 500.f);
 		const TArray<AEnemyBase*> Hit = FindEnemies(Character->GetActorLocation(), Skill.Range, 35.f);
 		for (AEnemyBase* Enemy : Hit)
 		{

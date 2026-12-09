@@ -85,8 +85,7 @@ void UInventoryComponent::InitializeInventory()
 
 int32 UInventoryComponent::GetStackLimit(const UItemDefinitionBase* Item) const
 {
-	const int32 FromItem = Item ? Item->GetMaxStack() : 0;
-	return FromItem > 0 ? FromItem : FMath::Max(1, MaxStack);
+	return (Item && Item->MaxStack > 0) ? Item->MaxStack : FMath::Max(1, MaxStack);
 }
 
 int32 UInventoryComponent::GetFreeSpaceFor(const UItemDefinitionBase* Item) const
@@ -217,6 +216,13 @@ void UInventoryComponent::SwapItems(int32 IndexA, int32 IndexB)
 	}
 
 	Swap(A, B);
+	OnInventoryChanged.Broadcast();
+}
+
+void UInventoryComponent::ClearSlot(int32 SlotIndex)
+{
+	if (!Inventory.IsValidIndex(SlotIndex)) return;
+	Inventory[SlotIndex].Clear();
 	OnInventoryChanged.Broadcast();
 }
 

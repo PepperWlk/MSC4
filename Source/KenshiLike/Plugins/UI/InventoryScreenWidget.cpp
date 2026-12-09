@@ -2,6 +2,9 @@
 #include "KLUIStyle.h"
 #include "../Inventory/InventoryComponent.h"
 #include "../Inventory/Crafting/ItemDefinitionBase.h"
+#include "../Player/PlayerStatsComponent.h"
+#include "../Stats/EquipmentComponent.h"
+#include "../Stats/ProgressionComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Blueprint/DragDropOperation.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -24,7 +27,6 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Styling/CoreStyle.h"
-#include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "Inventaire"
 
@@ -763,16 +765,9 @@ void UInventoryScreenWidget::HandleInventoryChanged()
 
 UItemDefinitionBase* UInventoryScreenWidget::GetEquipped(int32 EquipSlot) const
 {
-	const UActorComponent* Equipment = FindComponentWithFunction(GetPawn(), TEXT("EquipItem"));
-	if (!Equipment) return nullptr;
-
-	const FArrayProperty* ArrayProp = CastField<FArrayProperty>(Equipment->GetClass()->FindPropertyByName(TEXT("Equipped")));
-	const FObjectPropertyBase* Inner = ArrayProp ? CastField<FObjectPropertyBase>(ArrayProp->Inner) : nullptr;
-	if (!Inner) return nullptr;
-
-	FScriptArrayHelper Helper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(Equipment));
-	if (!Helper.IsValidIndex(EquipSlot)) return nullptr;
-	return Cast<UItemDefinitionBase>(Inner->GetObjectPropertyValue(Helper.GetRawPtr(EquipSlot)));
+	const APawn* Pawn = GetPawn();
+	const UEquipmentComponent* Equipment = Pawn ? Pawn->FindComponentByClass<UEquipmentComponent>() : nullptr;
+	return Equipment ? Equipment->GetEquipped(static_cast<EEquipSlot>(EquipSlot)) : nullptr;
 }
 
 bool UInventoryScreenWidget::EquipItem(UItemDefinitionBase* Item)
@@ -790,25 +785,14 @@ bool UInventoryScreenWidget::EquipItem(UItemDefinitionBase* Item)
 		return false;
 	}
 
-	UActorComponent* Equipment = FindComponentWithFunction(GetPawn(), TEXT("EquipItem"));
-	UFunction* Func = Equipment ? Equipment->FindFunction(TEXT("EquipItem")) : nullptr;
-	if (!Func)
+	const APawn* Pawn = GetPawn();
+	UEquipmentComponent* Equipment = Pawn ? Pawn->FindComponentByClass<UEquipmentComponent>() : nullptr;
+	if (!Equipment)
 	{
 		ShowMessage(LOCTEXT("NoEquipComp", "Aucun composant d'équipement sur le personnage."), true);
 		return false;
 	}
-
-	uint8* Params = static_cast<uint8*>(FMemory_Alloca(FMath::Max<int32>(Func->ParmsSize, 1)));
-	FMemory::Memzero(Params, Func->ParmsSize);
-	for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
-	{
-		if (const FObjectPropertyBase* ObjProp = CastField<FObjectPropertyBase>(*It))
-		{
-			ObjProp->SetObjectPropertyValue_InContainer(Params, Item);
-			break;
-		}
-	}
-	Equipment->ProcessEvent(Func, Params);
+	Equipment->EquipItem(Item);
 
 	ShowMessage(FText::Format(LOCTEXT("Equipped", "Équipé : {0} ({1})"), ItemName(Item), EquipSlotName(EquipSlot)), false);
 	bDirty = true;
@@ -960,22 +944,24 @@ void UInventoryScreenWidget::RefreshStats()
 	const APawn* Pawn = GetPawn();
 	if (!Pawn || !LevelText) return;
 
-	const double Level = ReadActorNumber(Pawn, TEXT("Level"), 1.0);
-	const double XP = ReadActorNumber(Pawn, TEXT("CurrentXP"));
-	const double XPNext = FMath::Max(1.0, ReadActorNumber(Pawn, TEXT("XPToNext"), 100.0));
-	LevelText->SetText(FText::Format(LOCTEXT("Lvl", "Niv. {0}"), Number(Level)));
+	const UProgressionComponent* Prog = Pawn->FindComponentByClass<UProgressionComponent>();
+	const UPlayerStatsComponent* Stats = Pawn->FindComponentByClass<UPlayerStatsComponent>();
+	if (!Prog) return;
+
+	const double XP = Prog->CurrentXP;
+	const double XPNext = FMath::Max(1.0, static_cast<double>(Prog->XPToNext));
+	LevelText->SetText(FText::Format(LOCTEXT("Lvl", "Niv. {0}"), Number(Prog->Level)));
 	XPFill->SetWidthOverride(XPBarWidth * static_cast<float>(FMath::Clamp(XP / XPNext, 0.0, 1.0)));
 	XPText->SetText(FText::Format(LOCTEXT("XPLine", "{0} / {1} XP"), Number(XP), Number(XPNext)));
 
-	StatHealth->SetText(FText::Format(LOCTEXT("Frac", "{0} / {1}"),
-		Number(ReadActorNumber(Pawn, TEXT("CurrentHealth"))), Number(ReadActorNumber(Pawn, TEXT("MaxHealth"), 100.0))));
+	StatHealth->SetText(FText::Format(LOCTEXT("Frac", "{0} / {1}"), Number(Prog->CurrentHealth), Number(Prog->MaxHealth)));
 	StatStamina->SetText(FText::Format(LOCTEXT("Frac", "{0} / {1}"),
-		Number(ReadActorNumber(Pawn, TEXT("CurrentStamina"))), Number(ReadActorNumber(Pawn, TEXT("MaxStamina"), 100.0))));
+		Number(Stats ? Stats->CurrentStamina : 0.f), Number(Stats ? Stats->MaxStamina : Prog->MaxStamina)));
 
-	const double Dmg = (ReadActorNumber(Pawn, TEXT("DamageMultiplier"), 1.0) - 1.0) * 100.0;
+	const double Dmg = (Prog->DamageMultiplier - 1.0) * 100.0;
 	StatDamage->SetText(FText::Format(LOCTEXT("Pct", "{0}{1} %"), FText::FromString(Dmg >= 0 ? TEXT("+") : TEXT("")), Number(Dmg)));
-	StatDefense->SetText(FText::Format(LOCTEXT("PctPlain", "{0} %"), Number(ReadActorNumber(Pawn, TEXT("DefensePercent")))));
-	const double XPGain = (ReadActorNumber(Pawn, TEXT("XPGainMultiplier"), 1.0) - 1.0) * 100.0;
+	StatDefense->SetText(FText::Format(LOCTEXT("PctPlain", "{0} %"), Number(Prog->DefensePercent)));
+	const double XPGain = (Prog->XPGainMultiplier - 1.0) * 100.0;
 	StatXPGain->SetText(FText::Format(LOCTEXT("Pct", "{0}{1} %"), FText::FromString(XPGain >= 0 ? TEXT("+") : TEXT("")), Number(XPGain)));
 
 	if (const UInventoryComponent* Inv = Inventory.Get())

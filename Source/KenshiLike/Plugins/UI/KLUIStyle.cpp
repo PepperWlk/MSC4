@@ -7,7 +7,6 @@
 #include "GameFramework/Actor.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/GCObject.h"
-#include "UObject/UnrealType.h"
 
 namespace KLUI
 {
@@ -540,56 +539,5 @@ namespace KLUI
 		Options.SetUseGrouping(true);
 		Options.SetMaximumFractionalDigits(0);
 		return FText::AsNumber(FMath::RoundToInt64(Value), &Options);
-	}
-
-	// =========================================================================
-	// Réflexion
-	// =========================================================================
-	bool ReadNumber(const UObject* Object, FName Property, double& OutValue)
-	{
-		if (!Object) return false;
-		const FProperty* Prop = Object->GetClass()->FindPropertyByName(Property);
-		if (!Prop) return false;
-
-		const void* Addr = Prop->ContainerPtrToValuePtr<void>(Object);
-		if (const FNumericProperty* Num = CastField<FNumericProperty>(Prop))
-		{
-			OutValue = Num->IsFloatingPoint() ? Num->GetFloatingPointPropertyValue(Addr)
-			                                  : static_cast<double>(Num->GetSignedIntPropertyValue(Addr));
-			return true;
-		}
-		if (const FEnumProperty* Enum = CastField<FEnumProperty>(Prop))
-		{
-			OutValue = static_cast<double>(Enum->GetUnderlyingProperty()->GetSignedIntPropertyValue(Addr));
-			return true;
-		}
-		if (const FBoolProperty* Bool = CastField<FBoolProperty>(Prop))
-		{
-			OutValue = Bool->GetPropertyValue(Addr) ? 1.0 : 0.0;
-			return true;
-		}
-		return false;
-	}
-
-	double ReadActorNumber(const AActor* Actor, FName Property, double Default)
-	{
-		if (!Actor) return Default;
-		double Value = Default;
-		if (ReadNumber(Actor, Property, Value)) return Value;
-		for (const UActorComponent* Comp : Actor->GetComponents())
-		{
-			if (ReadNumber(Comp, Property, Value)) return Value;
-		}
-		return Default;
-	}
-
-	UActorComponent* FindComponentWithFunction(const AActor* Actor, FName Function)
-	{
-		if (!Actor) return nullptr;
-		for (UActorComponent* Comp : Actor->GetComponents())
-		{
-			if (Comp && Comp->FindFunction(Function)) return Comp;
-		}
-		return nullptr;
 	}
 }

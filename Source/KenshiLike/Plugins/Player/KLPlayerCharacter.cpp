@@ -1,0 +1,341 @@
+#include "KLPlayerCharacter.h"
+#include "PlayerLocomotionComponent.h"
+#include "PlayerStatsComponent.h"
+#include "../Core/Interactable.h"
+#include "../EnemyPlugins/Base/EnemyBase.h"
+#include "../Inventory/InventoryComponent.h"
+#include "../Stats/ProgressionComponent.h"
+#include "../VFX/KLVFX.h"
+#include "../VFX/KLFootstepVFXComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Camera/CameraComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "EngineUtils.h"
+#include "EnhancedInputComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "InputActionValue.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
+
+void AKLPlayerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	CachedStats = FindComponentByClass<UPlayerStatsComponent>();
+	CachedProgression = FindComponentByClass<UProgressionComponent>();
+	CachedLocomotion = FindComponentByClass<UPlayerLocomotionComponent>();
+	CachedInventory = FindComponentByClass<UInventoryComponent>();
+	CachedFollowCamera = FindComponentByClass<UCameraComponent>();
+
+	if (CachedInventory) CachedInventory->InitializeInventory();
+
+	// Effets : poussière sous les pas, et préchargement de la table d'effets (pas d'à-coup au premier coup)
+	if (!FindComponentByClass<UKLFootstepVFXComponent>())
+	{
+		NewObject<UKLFootstepVFXComponent>(this, TEXT("FootstepVFX"))->RegisterComponent();
+	}
+	UKLVFX::PreloadAll();
+
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !PC->IsLocalController()) return;
+
+	if (HUDWidgetClass)
+	{
+		if (UUserWidget* HUD = CreateWidget<UUserWidget>(PC, HUDWidgetClass))
+		{
+			HUD->AddToViewport();
+		}
+	}
+	if (InventoryWidgetClass)
+	{
+		CachedInventoryWidget = CreateWidget<UUserWidget>(PC, InventoryWidgetClass);
+		if (CachedInventoryWidget)
+		{
+			CachedInventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
+			CachedInventoryWidget->AddToViewport();
+		}
+	}
+}
+
+void AKLPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+	UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(PlayerInputComponent);
+	if (!Input) return;
+
+	if (MoveAction) Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AKLPlayerCharacter::Move);
+	if (LookAction) Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AKLPlayerCharacter::Look);
+	if (MouseLookAction) Input->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &AKLPlayerCharacter::Look);
+	if (JumpAction)
+	{
+		Input->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+		Input->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+	}
+	if (SprintAction)
+	{
+		Input->BindAction(SprintAction, ETriggerEvent::Started, this, &AKLPlayerCharacter::StartSprint);
+		Input->BindAction(SprintAction, ETriggerEvent::Completed, this, &AKLPlayerCharacter::StopSprint);
+	}
+	if (AttackAction) Input->BindAction(AttackAction, ETriggerEvent::Started, this, &AKLPlayerCharacter::Attack);
+	if (InteractAction) Input->BindAction(InteractAction, ETriggerEvent::Triggered, this, &AKLPlayerCharacter::Interact);
+	if (InventoryAction) Input->BindAction(InventoryAction, ETriggerEvent::Started, this, &AKLPlayerCharacter::ToggleInventory);
+
+	// Touches directes (comme les événements de touche Blueprint)
+	auto BindRawKey = [this, Input](const FKey& Key, EInputEvent Event, void (AKLPlayerCharacter::*Func)())
+	{
+		FInputKeyBinding Binding(FInputChord(Key), Event);
+		Binding.KeyDelegate.GetDelegateForManualSet().BindUObject(this, Func);
+		Input->KeyBindings.Emplace(MoveTemp(Binding));
+	};
+	BindRawKey(DodgeKey, IE_Pressed, &AKLPlayerCharacter::Dodge);
+	BindRawKey(BlockKey, IE_Pressed, &AKLPlayerCharacter::StartBlock);
+	BindRawKey(BlockKey, IE_Released, &AKLPlayerCharacter::StopBlock);
+}
+
+// ---------------------------------------------------------------------------
+// Déplacement
+// ---------------------------------------------------------------------------
+void AKLPlayerCharacter::Move(const FInputActionValue& Value)
+{
+	const FVector2D Axis = Value.Get<FVector2D>();
+	if (!Controller) return;
+
+	const FRotator Rotation = Controller->GetControlRotation();
+	const FRotator YawRotation(0.f, Rotation.Yaw, 0.f);
+	AddMovementInput(FRotationMatrix(FRotator(0.f, Rotation.Yaw, Rotation.Roll)).GetUnitAxis(EAxis::Y), Axis.X);
+	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X), Axis.Y);
+}
+
+void AKLPlayerCharacter::Look(const FInputActionValue& Value)
+{
+	const FVector2D Axis = Value.Get<FVector2D>();
+	AddControllerYawInput(Axis.X);
+	AddControllerPitchInput(Axis.Y);
+}
+
+void AKLPlayerCharacter::StartSprint()
+{
+	if (CachedLocomotion) CachedLocomotion->SetSprinting(true);
+}
+
+void AKLPlayerCharacter::StopSprint()
+{
+	if (CachedLocomotion) CachedLocomotion->SetSprinting(false);
+}
+
+// ---------------------------------------------------------------------------
+// Combo
+// ---------------------------------------------------------------------------
+void AKLPlayerCharacter::Attack()
+{
+	if (!bCanAttack || bDead || !CachedStats) return;
+
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastAttackTime > ComboWindow) ComboIndex = 0;
+
+	// Le 4e coup (index 3) est le coup final
+	const bool bFinisher = ComboIndex >= 3;
+	const float Cost = bFinisher ? FinisherStaminaCost : AttackStaminaCost;
+	if (CachedStats->CurrentStamina < Cost) return;
+
+	bCanAttack = false;
+	CachedStats->ModifyStamina(-Cost);
+
+	// Élan vers l'avant, dans la direction de la caméra
+	SetActorRotation(FRotator(0.f, GetControlRotation().Yaw, 0.f));
+	LaunchCharacter(GetActorForwardVector() * LungeStrength, true, false);
+
+	if (AttackAnims.IsValidIndex(ComboIndex) && AttackAnims[ComboIndex])
+	{
+		if (UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+		{
+			Anim->PlaySlotAnimationAsDynamicMontage(AttackAnims[ComboIndex], TEXT("DefaultSlot"), 0.08f, 0.15f, 1.5f, 1);
+		}
+	}
+
+	FTimerManager& Timers = GetWorldTimerManager();
+	Timers.SetTimer(AttackTimer, FTimerDelegate::CreateWeakLambda(this, [this, bFinisher]()
+	{
+		const int32 HitCount = ApplyMeleeHit(bFinisher);
+
+		auto FinishAttack = [this]()
+		{
+			LastAttackTime = GetWorld()->GetTimeSeconds();
+			ComboIndex = (ComboIndex + 1) % 4;
+			// Pause plus longue après le coup final
+			const float Cooldown = AttackCooldown + (ComboIndex == 0 ? 0.4f : 0.f);
+			GetWorldTimerManager().SetTimer(AttackTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				bCanAttack = true;
+			}), FMath::Max(Cooldown, 0.01f), false);
+		};
+
+		if (HitCount > 0)
+		{
+			// Arrêt sur image à l'impact
+			UGameplayStatics::SetGlobalTimeDilation(this, 0.1f);
+			GetWorldTimerManager().SetTimer(AttackTimer, FTimerDelegate::CreateWeakLambda(this, [this, FinishAttack]()
+			{
+				UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+				FinishAttack();
+			}), 0.007f, false);
+		}
+		else
+		{
+			FinishAttack();
+		}
+	}), FMath::Max(AttackHitDelay, 0.01f), false);
+}
+
+int32 AKLPlayerCharacter::ApplyMeleeHit(bool bFinisher)
+{
+	const FVector Location = GetActorLocation();
+	const FVector Forward = FRotator(0.f, GetControlRotation().Yaw, 0.f).Vector();
+	const float BaseDamage = CachedProgression ? CachedProgression->GetOutgoingDamage(AttackDamage) : AttackDamage;
+	const float Damage = BaseDamage * (bFinisher ? FinisherDamageMult : 1.f);
+	const float Knockback = KnockbackStrength * (bFinisher ? FinisherKnockbackMult : 1.f);
+
+	int32 HitCount = 0;
+	for (TActorIterator<AEnemyBase> It(GetWorld()); It; ++It)
+	{
+		AEnemyBase* Enemy = *It;
+		if (Enemy->IsDead()) continue;
+
+		const FVector ToEnemy = Enemy->GetActorLocation() - Location;
+		if (ToEnemy.Size() >= AttackReach) continue;
+
+		const FVector Direction = ToEnemy.GetSafeNormal();
+		if (FVector::DotProduct(Forward, Direction) <= 0.2f) continue;
+
+		UGameplayStatics::ApplyDamage(Enemy, Damage, GetController(), this, nullptr);
+		Enemy->LaunchCharacter(Direction * Knockback + FVector(0.f, 0.f, 250.f), true, true);
+		++HitCount;
+	}
+	return HitCount;
+}
+
+// ---------------------------------------------------------------------------
+// Esquive
+// ---------------------------------------------------------------------------
+void AKLPlayerCharacter::Dodge()
+{
+	if (!bCanDodge || bDead || !CachedStats || CachedStats->CurrentStamina < DodgeStaminaCost) return;
+
+	bCanDodge = false;
+	bInvulnerable = true;
+	CachedStats->ModifyStamina(-DodgeStaminaCost);
+
+	// Dans la direction du déplacement, ou en arrière sans direction
+	const FVector Input = GetLastMovementInputVector();
+	const FVector Direction = (Input + GetActorForwardVector() * -(1.f - FMath::Min(Input.Size(), 1.f))).GetSafeNormal();
+	LaunchCharacter(Direction * DodgeStrength, true, false);
+
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	UKLVFX::Play(this, EKLVFX::Dodge, Feet, Direction.Rotation());
+
+	GetWorldTimerManager().SetTimer(DodgeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		bInvulnerable = false;
+		GetWorldTimerManager().SetTimer(DodgeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			bCanDodge = true;
+		}), FMath::Max(0.01f, DodgeCooldown - DodgeIFrames), false);
+	}), FMath::Max(DodgeIFrames, 0.01f), false);
+}
+
+// ---------------------------------------------------------------------------
+// Interaction / inventaire
+// ---------------------------------------------------------------------------
+void AKLPlayerCharacter::Interact()
+{
+	if (bDead || !CachedFollowCamera) return;
+
+	const FVector Location = GetActorLocation();
+	const FVector Start = Location + FVector(0.f, 0.f, 150.f);
+	const FVector End = Location + CachedFollowCamera->GetForwardVector() * RangeInteraction;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(PlayerInteract), false, this);
+	FHitResult Hit;
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params)) return;
+
+	if (IInteractable* Target = Cast<IInteractable>(Hit.GetActor()))
+	{
+		Target->Interact(this);
+	}
+}
+
+void AKLPlayerCharacter::ToggleInventory()
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !CachedInventoryWidget) return;
+
+	if (CachedInventoryWidget->IsVisible())
+	{
+		CachedInventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
+		UWidgetBlueprintLibrary::SetInputMode_GameOnly(PC);
+		PC->SetShowMouseCursor(false);
+	}
+	else
+	{
+		CachedInventoryWidget->SetVisibility(ESlateVisibility::Visible);
+		UWidgetBlueprintLibrary::SetInputMode_GameAndUIEx(PC, CachedInventoryWidget, EMouseLockMode::DoNotLock, false);
+		PC->SetShowMouseCursor(true);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Dégâts / mort
+// ---------------------------------------------------------------------------
+float AKLPlayerCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
+                                     AController* EventInstigator, AActor* DamageCauser)
+{
+	const float Damage = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
+	if (bInvulnerable || bDead || !CachedProgression) return 0.f;
+
+	FVector HitNormal;
+	const FVector HitPoint = UKLVFX::GetHitPoint(this, DamageCauser, &HitNormal);
+
+	if (bBlocking)
+	{
+		if (CachedStats) CachedStats->ModifyStamina(-Damage * GuardStaminaPerDamage);
+		CachedProgression->TakeDamageAmount(Damage * GuardDamageTaken);
+		UKLVFX::Play(this, EKLVFX::HitBlocked, HitPoint, HitNormal.Rotation());
+	}
+	else
+	{
+		CachedProgression->TakeDamageAmount(Damage);
+		if (Damage > 0.f)
+		{
+			UKLVFX::Play(this, EKLVFX::PlayerHurt, HitPoint, HitNormal.Rotation());
+			UKLVFX::FlashMesh(GetMesh());
+		}
+	}
+
+	if (CachedProgression->CurrentHealth <= 0.f)
+	{
+		HandleDeath();
+	}
+	return Damage;
+}
+
+void AKLPlayerCharacter::HandleDeath()
+{
+	bDead = true;
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		DisableInput(PC);
+	}
+
+	GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
+	GetMesh()->SetSimulatePhysics(true);
+
+	FTimerHandle RespawnTimer;
+	GetWorldTimerManager().SetTimer(RespawnTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		UGameplayStatics::OpenLevel(this, FName(UGameplayStatics::GetCurrentLevelName(this, true)));
+	}), FMath::Max(RespawnDelay, 0.01f), false);
+}

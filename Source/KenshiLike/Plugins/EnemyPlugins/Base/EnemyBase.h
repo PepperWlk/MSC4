@@ -6,6 +6,7 @@
 
 class AEnemyProjectile;
 class UWidgetComponent;
+class ABanditCamp;
 
 UENUM(BlueprintType)
 enum class EEnemyType : uint8
@@ -69,6 +70,25 @@ public:
 	void PerformAttack(AActor* Target);
 	bool IsDead() const { return bIsDead; }
 
+	/** Part de vie restante (0-1). */
+	UFUNCTION(BlueprintPure, Category = "Enemy")
+	float GetHealthRatio() const { return MaxHealth > 0.f ? FMath::Clamp(Health / MaxHealth, 0.f, 1.f) : 0.f; }
+
+	/** Temps d'arrêt (sursaut) quand l'ennemi encaisse un coup du joueur. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Feel")
+	float HitFlinchDuration = 0.22f;
+	float GetLastAttackTime() const { return LastAttackTime; }
+
+	/** Vitesse de combat (course pour la mêlée, marche pour le tir). */
+	float GetCombatSpeed() const { return EnemyType == EEnemyType::Melee ? MeleeRunSpeed : RangedWalkSpeed; }
+
+	/** Camp de bandits auquel appartient cet ennemi (nullptr = ennemi errant du désert). */
+	ABanditCamp* GetHomeCamp() const;
+	void SetHomeCamp(ABanditCamp* Camp);
+
+	/** Rend toute sa vie à l'ennemi (bandit revenu au camp). */
+	void RestoreFullHealth() { if (!bIsDead) Health = MaxHealth; }
+
 	/** Étourdit l'ennemi : il ne bouge plus et n'attaque plus pendant Duration secondes. */
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void Stun(float Duration);
@@ -94,4 +114,6 @@ protected:
 	float LastAttackTime = -1000.f;
 	bool bIsDead = false;
 	float StunnedUntil = -1.f;
+
+	TWeakObjectPtr<ABanditCamp> HomeCamp;
 };

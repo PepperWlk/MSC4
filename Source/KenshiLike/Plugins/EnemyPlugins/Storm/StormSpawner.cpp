@@ -1,6 +1,11 @@
 #include "StormSpawner.h"
 #include "SandBubble.h"
 #include "../Base/EnemyBase.h"
+#include "../Beasts/KLBeast.h"
+#include "../Camp/BanditCamp.h"
+#include "../../NPC/TownZone.h"
+#include "Components/BoxComponent.h"
+#include "UObject/ConstructorHelpers.h"
 #include "../../VFX/KLVFX.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -15,6 +20,59 @@
 AStormSpawner::AStormSpawner()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	// Faune par défaut : chiens sauvages (Blueprint), lézards, sangliers et scorpions (C++)
+	static ConstructorHelpers::FClassFinder<AActor> DogClass(TEXT("/Game/__Game/Blueprints/Enemy/Enemy/BP_EnemyAnimal"));
+	auto AddType = [this](TSubclassOf<AActor> Class, float Weight, int32 PackMin, int32 PackMax)
+	{
+		if (!Class) return;
+		FStormAnimalType& T = AnimalTypes.AddDefaulted_GetRef();
+		T.AnimalClass = Class;
+		T.Weight = Weight;
+		T.PackMin = PackMin;
+		T.PackMax = PackMax;
+	};
+	AddType(DogClass.Class, 1.f, 2, 3);
+	AddType(AKLSandLizard::StaticClass(), 0.9f, 2, 4);
+	AddType(AKLDuneBoar::StaticClass(), 0.6f, 1, 2);
+	AddType(AKLGiantScorpion::StaticClass(), 0.4f, 1, 1);
+}
+
+bool AStormSpawner::IsPlayerInTown() const
+{
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	return Player && ATownZone::FindTownAt(GetWorld(), Player->GetActorLocation()) != nullptr;
+}
+
+bool AStormSpawner::IsForbiddenSpawnPoint(const FVector& Location) const
+{
+	for (TActorIterator<ATownZone> It(GetWorld()); It; ++It)
+	{
+		const UBoxComponent* Box = It->GetBounds();
+		if (!Box) continue;
+		// Distance au rectangle de la ville (0 si dedans)
+		const FVector Local = Box->GetComponentTransform().InverseTransformPosition(Location);
+		const FVector Ext = Box->GetUnscaledBoxExtent();
+		const FVector Scale = Box->GetComponentScale();
+		const float DX = FMath::Max(FMath::Abs(Local.X) - Ext.X, 0.f) * Scale.X;
+		const float DY = FMath::Max(FMath::Abs(Local.Y) - Ext.Y, 0.f) * Scale.Y;
+		if (FMath::Sqrt(DX * DX + DY * DY) < TownSafetyMargin) return true;
+	}
+	for (TActorIterator<ABanditCamp> It(GetWorld()); It; ++It)
+	{
+		if (FVector::Dist2D(It->GetActorLocation(), Location) < It->AlertRadius + 1000.f) return true;
+	}
+	return false;
+}
+
+int32 AStormSpawner::CountDesertEnemies() const
+{
+	int32 Alive = 0;
+	for (TActorIterator<AEnemyBase> It(GetWorld()); It; ++It)
+	{
+		if (!It->GetHomeCamp() && !It->IsDead()) ++Alive; // les bandits des camps ne comptent pas
+	}
+	return Alive;
 }
 
 void AStormSpawner::BeginPlay()
@@ -55,10 +113,7 @@ void AStormSpawner::ScheduleNext()
 
 void AStormSpawner::StartStorm()
 {
-	int32 Alive = 0;
-	for (TActorIterator<AEnemyBase> It(GetWorld()); It; ++It) ++Alive;
-
-	if (Alive >= MaxAliveEnemies)
+	if (CountDesertEnemies() >= MaxAliveEnemies)
 	{
 		ScheduleNext();
 		return;
@@ -70,6 +125,11 @@ void AStormSpawner::StartStorm()
 	{
 		WaveSize = FMath::RoundToInt(WaveSize * RedStormEnemyScale);
 		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor(255, 90, 50), TEXT("Une tempete rouge se leve..."));
+	}
+	// En ville, on est à l'abri : la tempête passe mais n'amène aucune bête
+	if (IsPlayerInTown())
+	{
+		WaveSize = 0;
 	}
 	WaveRemaining = WaveSize;
 
@@ -101,6 +161,10 @@ void AStormSpawner::StartStorm()
 
 void AStormSpawner::SpawnTick()
 {
+	if (IsPlayerInTown())
+	{
+		WaveRemaining = 0; // le joueur s'est réfugié en ville : la vague s'arrête
+	}
 	if (WaveRemaining <= 0)
 	{
 		CalmAt = GetWorld()->GetTimeSeconds() + StormLinger;
@@ -201,28 +265,43 @@ void AStormSpawner::SpawnOneGroup()
 	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	if (!Player || !Nav) return;
 
-	// Point au hasard dans l'anneau [SpawnRadiusMin, SpawnRadiusMax] autour du joueur, ramené sur le navmesh
-	const float Angle = FMath::DegreesToRadians(FMath::FRandRange(0.f, 360.f));
-	const float Distance = FMath::FRandRange(SpawnRadiusMin, SpawnRadiusMax);
+	// Point au hasard dans l'anneau [SpawnRadiusMin, SpawnRadiusMax] autour du joueur, ramené sur le navmesh,
+	// jamais dans / près d'une ville ni d'un camp de bandits
 	const FVector Center = Player->GetActorLocation();
-	const FVector Point(Center.X + FMath::Cos(Angle) * Distance, Center.Y + FMath::Sin(Angle) * Distance, Center.Z);
+	FVector Location;
+	bool bFound = false;
+	for (int32 Try = 0; Try < 10 && !bFound; ++Try)
+	{
+		const float Angle = FMath::DegreesToRadians(FMath::FRandRange(0.f, 360.f));
+		const float Distance = FMath::FRandRange(SpawnRadiusMin, SpawnRadiusMax);
+		const FVector Point(Center.X + FMath::Cos(Angle) * Distance, Center.Y + FMath::Sin(Angle) * Distance, Center.Z);
 
-	FNavLocation Projected;
-	if (!Nav->ProjectPointToNavigation(Point, Projected, FVector(600.f, 600.f, 3000.f))) return;
-	const FVector Location = Projected.Location + FVector(0.f, 0.f, 95.f);
+		FNavLocation Projected;
+		if (!Nav->ProjectPointToNavigation(Point, Projected, FVector(600.f, 600.f, 3000.f))) continue;
+		if (IsForbiddenSpawnPoint(Projected.Location)) continue;
+		Location = Projected.Location + FVector(0.f, 0.f, 95.f);
+		bFound = true;
+	}
+	if (!bFound) return;
 
-	const float Roll = FMath::FRandRange(0.f, WeightAnimal + WeightMelee + WeightRanged);
-	if (Roll < WeightAnimal)
+	// Espèce tirée au sort selon les poids
+	float Total = 0.f;
+	for (const FStormAnimalType& T : AnimalTypes)
 	{
-		SpawnGroup(AnimalClass, AnimalPackSize, Location);
+		if (T.AnimalClass) Total += T.Weight;
 	}
-	else if (Roll < WeightAnimal + WeightMelee)
+	if (Total <= 0.f) return;
+
+	float Roll = FMath::FRandRange(0.f, Total);
+	for (const FStormAnimalType& T : AnimalTypes)
 	{
-		SpawnGroup(MeleeClass, 1, Location);
-	}
-	else
-	{
-		SpawnGroup(RangedClass, 1, Location);
+		if (!T.AnimalClass) continue;
+		Roll -= T.Weight;
+		if (Roll <= 0.f)
+		{
+			SpawnGroup(T.AnimalClass, FMath::RandRange(T.PackMin, FMath::Max(T.PackMin, T.PackMax)), Location);
+			return;
+		}
 	}
 }
 

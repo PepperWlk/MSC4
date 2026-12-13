@@ -1,0 +1,38 @@
+PPV : 
+- Temperature qui change en fonction du jour ou de la nuit
+
+Interface Utilisateur 
+- UI qui affiche la lettre d'interaction quand on est à côté d'un truc avec lequel on peut interagir 
+- Retirer les nuages et assombrir le ciel pour voir les étoiles la nuit
+
+Player Controller :
+-Changer la touche de l'esquive qui est sur Q actuellement
+- Animation des jambes en combat
+- Changer la manière d'obtenir les pouvoirs
+
+
+Méthodo Monde Ouvert
+- Objectif de jeu final ? (Trouver ce qui fout là)
+- Objectifs annexes : Les pouvoirs, les équipements
+- Texte pour aider en terme de direction ou genre dialogue entre des npcs pour donner des infos utiles / zones à explorer
+- Déplacer les pouvoirs partout pour donner de l'intérêt à l'exploration ou l'équipement ou des informations sur l'histoire. (les récompenses d'objectifs annexes)
+- 
+
+Ressources : 
+- Mettre un système de ressources pour pouvoir craft des items, des ressources par terre par exemple et trouver une solution pour comprendre qu'on peut interagir avec certaines choses
+- Créer les items dans les listes de craft ou d'achats auprès d'un marchand et le attribuer leur position dans l'inventaire entre bottes, accessoires plastron et arme
+- Créer les items achetables uniquement auprès des marchands genre soin, et un item clé pour l'histoire à définir
+- Les mobs doivent drop des items useless aux joueurs mais vendables,
+- Les bandits des équipements potentiels, de l'XP et aussi des sous
+
+Models : 
+
+- Model pour améliorer la ville et faire le bar central : 
+https://www.fab.com/listings/93f5de8b-20a7-49f6-934e-43da8f0db458
+- Models des npc, bandit, animaux
+
+Arrivé à ce stade, améliorer et polish + commencer à réfléchir à la trajectoire du jeu, les indices à donner la finalité et les indications / tuto.
+
+
+Idées Scénario : 
+Spawn à une Oasis, réveil

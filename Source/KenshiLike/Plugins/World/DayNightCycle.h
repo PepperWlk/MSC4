@@ -9,6 +9,7 @@ class ASkyLight;
 class AExponentialHeightFog;
 class APostProcessVolume;
 class UDirectionalLightComponent;
+class ASkyAtmosphere;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDayPhaseChanged, int32, DayNumber);
 
@@ -65,28 +66,68 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
 	float SunMaxIntensity = 0.f;
 
-	/** Multiplicateur de la SkyLight en pleine nuit (1 = aussi clair que le jour). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights", meta = (ClampMin = "0", ClampMax = "1"))
-	float NightSkyLightScale = 0.2f;
+	/** Multiplicateur de la SkyLight en pleine nuit (le ciel capturé est déjà plus sombre). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights", meta = (ClampMin = "0", ClampMax = "2"))
+	float NightSkyLightScale = 1.f;
+
+	/** Teinte de la SkyLight la nuit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
+	FLinearColor NightSkyLightTint = FLinearColor(0.7f, 0.82f, 1.f);
+
+	/** SkyAtmosphere du niveau. Trouvé automatiquement si vide. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
+	TObjectPtr<ASkyAtmosphere> Atmosphere;
+
+	/** Luminance du ciel la nuit (multiplie le ciel éclairé par la lune) : bleu nuit façon "day for night". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
+	FLinearColor NightSkyLuminance = FLinearColor(0.28f, 0.36f, 0.62f);
+
+	/** Température du soleil haut dans le ciel (blanc chaud, désert brûlé). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
+	float SunNoonTemperature = 5600.f;
+
+	/** Température du soleil rasant (heure dorée). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
+	float SunGoldenTemperature = 2700.f;
 
 	/** Brouillard du niveau. Trouvé automatiquement si vide. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
 	TObjectPtr<AExponentialHeightFog> Fog;
 
-	/** Multiplicateur de l'éclairage du brouillard en pleine nuit. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights", meta = (ClampMin = "0", ClampMax = "1"))
-	float NightFogScale = 0.15f;
+	/** Couleur du brouillard quand le soleil est rasant. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
+	FLinearColor FogGoldenColor = FLinearColor(1.f, 0.42f, 0.15f);
+
+	/** Couleur du brouillard juste après le coucher / avant le lever (crépuscule). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
+	FLinearColor FogTwilightColor = FLinearColor(0.2f, 0.14f, 0.2f);
+
+	/** Couleur du brouillard en pleine nuit (bleu profond, pas d'orange à l'horizon). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
+	FLinearColor FogNightColor = FLinearColor(0.06f, 0.09f, 0.18f);
 
 	/** PostProcessVolume (illimité) du niveau. Trouvé automatiquement si vide. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
 	TObjectPtr<APostProcessVolume> PostProcess;
 
-	/**
-	 * Compensation d'exposition la nuit (en EV, négatif = plus sombre).
-	 * Sans ça, l'auto-exposition de la caméra "rallume" la nuit.
-	 */
+	/** Compensation d'exposition la nuit, sous une lune haute (EV, relatif au jour). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
-	float NightExposureBias = -1.8f;
+	float NightExposureBias = -0.6f;
+
+	/**
+	 * Adaptation de l'oeil (0 = aucune, 1 = totale) : quand le soleil ou la lune sont bas,
+	 * l'exposition remonte en fonction de la lumière qui arrive vraiment au sol.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights", meta = (ClampMin = "0", ClampMax = "1"))
+	float ExposureAdaptation = 0.45f;
+
+	/** Remontée d'exposition maximale due à l'adaptation (EV). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights", meta = (ClampMin = "0"))
+	float MaxExposureBoost = 2.f;
+
+	/** Étalonnage cinéma (ombres froides, hautes lumières chaudes, nuit bleue désaturée). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Lights")
+	bool bDriveColorGrading = true;
 
 	// ---------- Lune ----------
 
@@ -96,7 +137,11 @@ public:
 
 	/** Intensité de la lune au plus haut (lux). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Moon", meta = (ClampMin = "0"))
-	float MoonIntensity = 1.2f;
+	float MoonIntensity = 1.5f;
+
+	/** La lune se lève avant le coucher du soleil et se couche après son lever (heures) : pas de trou noir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Moon", meta = (ClampMin = "0", ClampMax = "4"))
+	float MoonOverlapHours = 1.25f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Moon")
 	FLinearColor MoonColor = FLinearColor(0.56f, 0.68f, 1.f);
@@ -157,5 +202,6 @@ protected:
 	FLinearColor BaseFogColor = FLinearColor::White;
 	FLinearColor BaseFogDirectionalColor = FLinearColor::White;
 	float BaseExposureBias = 0.f;
+	FLinearColor BaseSkyLuminance = FLinearColor::White;
 	FVector MoonDir = FVector::UpVector;
 };

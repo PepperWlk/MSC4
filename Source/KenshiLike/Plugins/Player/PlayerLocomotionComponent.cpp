@@ -1,9 +1,85 @@
-#include "PlayerLocomotionComponent.h"
+﻿#include "PlayerLocomotionComponent.h"
 #include "PlayerStatsComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/CameraComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
+
+void UPlayerLocomotionComponent::UpdateBodyAndHead(float DeltaTime, bool bHasInput)
+{
+	const AController* Controller = Character->GetController();
+	if (!Controller) return;
+
+	const FRotator Control = Controller->GetControlRotation();
+	const float BodyYaw = Character->GetActorRotation().Yaw;
+	const float Offset = FRotator::NormalizeAxis(Control.Yaw - BodyYaw);
+
+	// --- Corps ---
+	// En marche il suit la caméra ; à l'arrêt il ne pivote que si l'on regarde trop sur le côté,
+	// et dans ce cas il se tourne jusqu'à refaire face à la caméra.
+	if (bHasInput)
+	{
+		bTurningInPlace = false;
+	}
+	else if (FMath::Abs(Offset) > TurnInPlaceAngle)
+	{
+		bTurningInPlace = true;
+	}
+
+	const bool bDead = Character->GetMesh() && Character->GetMesh()->IsSimulatingPhysics();
+	if (!bDead && (bHasInput || bTurningInPlace))
+	{
+		const float Rate = bHasInput ? CameraFacingRotationRate : TurnInPlaceRate;
+		const float Step = FMath::Clamp(Offset, -Rate * DeltaTime, Rate * DeltaTime);
+		Character->SetActorRotation(FRotator(0.f, BodyYaw + Step, 0.f));
+		if (FMath::Abs(Offset - Step) < 4.f) bTurningInPlace = false;
+	}
+
+	// --- Tête : regarde là où regarde la caméra, dans les limites du cou ---
+	const float LookYaw = FMath::Clamp(FRotator::NormalizeAxis(Control.Yaw - Character->GetActorRotation().Yaw), -HeadMaxYaw, HeadMaxYaw);
+	const float LookPitch = FMath::Clamp(FRotator::NormalizeAxis(Control.Pitch), -HeadMaxPitch, HeadMaxPitch);
+	const float Alpha = FMath::Clamp(DeltaTime * HeadInterpSpeed, 0.f, 1.f);
+	HeadYaw = FMath::Lerp(HeadYaw, LookYaw, Alpha);
+	HeadPitch = FMath::Lerp(HeadPitch, LookPitch, Alpha);
+
+	ApplyHeadLook();
+}
+
+void UPlayerLocomotionComponent::ApplyHeadLook()
+{
+	// Le maillage visible (ABP_NomadFollow) expose NeckLook / HeadLook, ajoutés à la pose en espace composant
+	if (!LookAnimInstance.IsValid())
+	{
+		LookAnimInstance = nullptr;
+		NeckLookProp = HeadLookProp = nullptr;
+		TArray<USkeletalMeshComponent*> Meshes;
+		Character->GetComponents<USkeletalMeshComponent>(Meshes);
+		for (USkeletalMeshComponent* Mesh : Meshes)
+		{
+			UAnimInstance* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
+			if (!Anim) continue;
+			FStructProperty* Head = FindFProperty<FStructProperty>(Anim->GetClass(), TEXT("HeadLook"));
+			if (Head && Head->Struct == TBaseStructure<FRotator>::Get())
+			{
+				LookAnimInstance = Anim;
+				HeadLookProp = Head;
+				NeckLookProp = FindFProperty<FStructProperty>(Anim->GetClass(), TEXT("NeckLook"));
+				break;
+			}
+		}
+		if (!LookAnimInstance.IsValid()) return;
+	}
+
+	UAnimInstance* Anim = LookAnimInstance.Get();
+	// Lacet autour de l'axe vertical, hochement autour de l'axe latéral du maillage (Roll en espace composant,
+	// négatif = tête vers le haut sur ce squelette)
+	const FRotator Neck(0.f, HeadYaw * 0.4f, -HeadPitch * 0.4f * HeadPitchSign);
+	const FRotator Head(0.f, HeadYaw * 0.6f, -HeadPitch * 0.6f * HeadPitchSign);
+	if (NeckLookProp) *NeckLookProp->ContainerPtrToValuePtr<FRotator>(Anim) = Neck;
+	*HeadLookProp->ContainerPtrToValuePtr<FRotator>(Anim) = Head;
+}
 
 UPlayerLocomotionComponent::UPlayerLocomotionComponent()
 {
@@ -37,10 +113,20 @@ void UPlayerLocomotionComponent::ConfigureMovement()
 	Movement->bUseSeparateBrakingFriction = false;
 	Movement->AirControl = AirControl;
 
-	// Le perso se tourne vers là où il va (caméra libre), avec une rotation rapide mais lissée
-	Movement->bOrientRotationToMovement = true;
-	Movement->bUseControllerDesiredRotation = false;
-	Movement->RotationRate = FRotator(0.f, RotationRateYaw, 0.f);
+	if (bFaceCameraDirection)
+	{
+		// La caméra dicte l'orientation, mais c'est UpdateBodyAndHead qui tourne le corps :
+		// à l'arrêt seule la tête suit, le corps ne pivote qu'au-delà d'un certain angle
+		Movement->bOrientRotationToMovement = false;
+		Movement->bUseControllerDesiredRotation = false;
+	}
+	else
+	{
+		// Le perso se tourne vers là où il va (caméra libre), avec une rotation rapide mais lissée
+		Movement->bOrientRotationToMovement = true;
+		Movement->bUseControllerDesiredRotation = false;
+		Movement->RotationRate = FRotator(0.f, RotationRateYaw, 0.f);
+	}
 	Character->bUseControllerRotationYaw = false;
 }
 
@@ -110,6 +196,8 @@ void UPlayerLocomotionComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	TargetSpeed *= SkillSpeedMultiplier;
 
 	Movement->MaxWalkSpeed = FMath::FInterpTo(Movement->MaxWalkSpeed, TargetSpeed, DeltaTime, SpeedInterpRate);
+
+	if (bFaceCameraDirection) UpdateBodyAndHead(DeltaTime, bHasInput);
 
 	// --- Caméra ---
 	if (bConfigureCamera)

@@ -7,6 +7,7 @@
 #include "../Stats/ProgressionComponent.h"
 #include "../VFX/KLVFX.h"
 #include "../VFX/KLFootstepVFXComponent.h"
+#include "../UI/CombatFeedback.h"
 #include "Components/CapsuleComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Blueprint/UserWidget.h"
@@ -32,6 +33,15 @@ void AKLPlayerCharacter::BeginPlay()
 
 	if (CachedInventory) CachedInventory->InitializeInventory();
 
+	// Maillage visible recopié (retarget) depuis le Mesh caché : il doit s'évaluer après lui,
+	// sinon il lit la pose d'une image en retard ou la pose de référence.
+	TArray<USkeletalMeshComponent*> SkelMeshes;
+	GetComponents<USkeletalMeshComponent>(SkelMeshes);
+	for (USkeletalMeshComponent* Skel : SkelMeshes)
+	{
+		if (Skel != GetMesh()) Skel->AddTickPrerequisiteComponent(GetMesh());
+	}
+
 	// Effets : poussière sous les pas, et préchargement de la table d'effets (pas d'à-coup au premier coup)
 	if (!FindComponentByClass<UKLFootstepVFXComponent>())
 	{
@@ -41,6 +51,12 @@ void AKLPlayerCharacter::BeginPlay()
 
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC || !PC->IsLocalController()) return;
+
+	// Calque des retours de combat (nombres de dégâts, sigle « presque mort », voile rouge)
+	if (UCombatFeedbackWidget* Feedback = CreateWidget<UCombatFeedbackWidget>(PC, UCombatFeedbackWidget::StaticClass()))
+	{
+		Feedback->AddToViewport(5);
+	}
 
 	if (HUDWidgetClass)
 	{
@@ -177,12 +193,12 @@ void AKLPlayerCharacter::Attack()
 		if (HitCount > 0)
 		{
 			// Arrêt sur image à l'impact
-			UGameplayStatics::SetGlobalTimeDilation(this, 0.1f);
+			UGameplayStatics::SetGlobalTimeDilation(this, bFinisher ? 0.05f : 0.1f);
 			GetWorldTimerManager().SetTimer(AttackTimer, FTimerDelegate::CreateWeakLambda(this, [this, FinishAttack]()
 			{
 				UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
 				FinishAttack();
-			}), 0.007f, false);
+			}), bFinisher ? 0.006f : 0.007f, false);
 		}
 		else
 		{
@@ -294,7 +310,12 @@ float AKLPlayerCharacter::TakeDamage(float DamageAmount, FDamageEvent const& Dam
                                      AController* EventInstigator, AActor* DamageCauser)
 {
 	const float Damage = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
-	if (bInvulnerable || bDead || !CachedProgression) return 0.f;
+	if (bDead || !CachedProgression) return 0.f;
+	if (bInvulnerable)
+	{
+		if (Damage > 0.f) UKLCombatFeedbackSubsystem::ShowDamage(this, 0.f, EKLDamageKind::Dodged);
+		return 0.f;
+	}
 
 	FVector HitNormal;
 	const FVector HitPoint = UKLVFX::GetHitPoint(this, DamageCauser, &HitNormal);
@@ -304,6 +325,7 @@ float AKLPlayerCharacter::TakeDamage(float DamageAmount, FDamageEvent const& Dam
 		if (CachedStats) CachedStats->ModifyStamina(-Damage * GuardStaminaPerDamage);
 		CachedProgression->TakeDamageAmount(Damage * GuardDamageTaken);
 		UKLVFX::Play(this, EKLVFX::HitBlocked, HitPoint, HitNormal.Rotation());
+		UKLCombatFeedbackSubsystem::ShowDamage(this, Damage * GuardDamageTaken, EKLDamageKind::Blocked);
 	}
 	else
 	{
@@ -312,6 +334,10 @@ float AKLPlayerCharacter::TakeDamage(float DamageAmount, FDamageEvent const& Dam
 		{
 			UKLVFX::Play(this, EKLVFX::PlayerHurt, HitPoint, HitNormal.Rotation());
 			UKLVFX::FlashMesh(GetMesh());
+			UKLCombatFeedbackSubsystem::ShowDamage(this, Damage, EKLDamageKind::Taken);
+			// Voile rouge proportionnel à la part de vie perdue
+			const float MaxHP = FMath::Max(CachedProgression->MaxHealth, 1.f);
+			UKLCombatFeedbackSubsystem::FlashPlayerHurt(this, 0.45f + 0.55f * FMath::Clamp(Damage / (MaxHP * 0.2f), 0.f, 1.f));
 		}
 	}
 

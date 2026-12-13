@@ -2,6 +2,7 @@
 #include "Base/EnemyBase.h"
 #include "../VFX/KLVFX.h"
 #include "../World/DayNightCycle.h"
+#include "../NPC/TownZone.h"
 #include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/Pawn.h"
@@ -95,6 +96,12 @@ bool AEnemySpawner::SpawnWave()
 	if (!MeleeEnemyClass && !RangedEnemyClass) return true; // rien à faire apparaître : on abandonne la vague
 
 	if (AliveEnemies >= MaxAliveEnemies) return false;
+
+	// Pas d'ennemis tant que le joueur est en ville : la vague attend qu'il en sorte
+	if (const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0))
+	{
+		if (ATownZone::FindTownAt(GetWorld(), Player->GetActorLocation())) return false;
+	}
 
 	FVector Center;
 	if (!FindSpawnCenter(Center)) return false;

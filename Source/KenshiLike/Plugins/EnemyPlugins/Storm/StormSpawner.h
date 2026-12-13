@@ -9,9 +9,30 @@ class UNiagaraSystem;
 class UNiagaraComponent;
 class AExponentialHeightFog;
 
+/** Une espèce d'animal que la tempête peut amener. */
+USTRUCT(BlueprintType)
+struct FStormAnimalType
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Storm")
+	TSubclassOf<AActor> AnimalClass;
+
+	/** Poids relatif (plus il est grand, plus l'espèce est fréquente). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Storm", meta = (ClampMin = "0"))
+	float Weight = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Storm", meta = (ClampMin = "1"))
+	int32 PackMin = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Storm", meta = (ClampMin = "1"))
+	int32 PackMax = 1;
+};
+
 /**
  * Tempêtes de sable périodiques autour du joueur (parent de BP_StormSpawner).
- * Chaque tempête fait apparaître une vague d'ennemis, un groupe à la fois, chacun dans une bulle de sable.
+ * Chaque tempête fait apparaître une vague d'animaux, une meute à la fois, chaque bête dans une bulle de sable.
+ * Rien n'apparaît quand le joueur est en ville (la tempête reste, sans créatures), ni près d'une ville ou d'un camp.
  */
 UCLASS()
 class KENSHILIKE_API AStormSpawner : public AActor
@@ -56,28 +77,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
 	int32 MaxAliveEnemies = 24;
 
-	// ------------------------------------------------------------------ Types d'ennemis (poids relatifs)
-	UPROPERTY(EditAnywhere, Category = "Storm|Types", meta = (ClampMin = "0"))
-	float WeightAnimal = 0.4f;
+	// ------------------------------------------------------------------ Animaux du désert
+	/**
+	 * Le désert n'amène que des animaux. Chaque groupe de la tempête tire une espèce de cette liste
+	 * (selon son poids) et arrive en meute de PackMin à PackMax bêtes.
+	 * Les humains (bandits) ne vivent que dans les camps (ABanditCamp).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Storm|Animals")
+	TArray<FStormAnimalType> AnimalTypes;
 
-	UPROPERTY(EditAnywhere, Category = "Storm|Types", meta = (ClampMin = "0"))
-	float WeightMelee = 0.35f;
-
-	UPROPERTY(EditAnywhere, Category = "Storm|Types", meta = (ClampMin = "0"))
-	float WeightRanged = 0.25f;
-
-	/** Les animaux arrivent en meute de cette taille. */
-	UPROPERTY(EditAnywhere, Category = "Storm|Types", meta = (ClampMin = "1"))
-	int32 AnimalPackSize = 3;
-
-	UPROPERTY(EditAnywhere, Category = "Storm|Types")
-	TSubclassOf<AActor> AnimalClass;
-
-	UPROPERTY(EditAnywhere, Category = "Storm|Types")
-	TSubclassOf<AActor> MeleeClass;
-
-	UPROPERTY(EditAnywhere, Category = "Storm|Types")
-	TSubclassOf<AActor> RangedClass;
+	/** Pas d'apparition à moins de cette distance du bord d'une ville (cm). */
+	UPROPERTY(EditAnywhere, Category = "Storm|Animals", meta = (ClampMin = "0"))
+	float TownSafetyMargin = 3000.f;
 
 	// ------------------------------------------------------------------ Effets
 	UPROPERTY(EditAnywhere, Category = "Storm|Effects")
@@ -171,6 +182,9 @@ private:
 	void ScheduleNext();
 	void SpawnOneGroup();
 	void SpawnGroup(TSubclassOf<AActor> EnemyClass, int32 Count, const FVector& Location);
+	bool IsPlayerInTown() const;
+	bool IsForbiddenSpawnPoint(const FVector& Location) const;
+	int32 CountDesertEnemies() const;
 
 	void SpawnLightning();
 	void ApplyAtmosphere();

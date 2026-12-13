@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "../VFX/KLVFXSettings.h"
@@ -26,7 +27,10 @@ ADayNightCycle::ADayNightCycle()
 	MoonLight->SetIntensity(0.f);
 	MoonLight->SetLightColor(MoonColor);
 	MoonLight->SetCastShadows(true);
-	MoonLight->bAtmosphereSunLight = false;   // le disque est dessiné par le ciel étoilé
+	// La lune éclaire aussi l'atmosphère (ciel bleu nuit), mais son disque est dessiné par le ciel étoilé
+	MoonLight->bAtmosphereSunLight = true;
+	MoonLight->AtmosphereSunLightIndex = 1;
+	MoonLight->AtmosphereSunDiskColorScale = FLinearColor::Black;
 }
 
 ADayNightCycle* ADayNightCycle::Get(const UObject* WorldContext)
@@ -64,6 +68,15 @@ void ADayNightCycle::BeginPlay()
 		{
 			if (It->bUnbound) { PostProcess = *It; break; }
 		}
+	}
+
+	if (!Atmosphere)
+	{
+		for (TActorIterator<ASkyAtmosphere> It(GetWorld()); It; ++It) { Atmosphere = *It; break; }
+	}
+	if (Atmosphere && Atmosphere->GetComponent())
+	{
+		BaseSkyLuminance = Atmosphere->GetComponent()->SkyLuminanceFactor;
 	}
 
 	if (Fog && Fog->GetComponent())
@@ -163,6 +176,8 @@ void ADayNightCycle::UpdateLighting()
 	const float DayLen = FMath::Max(SunsetHour - SunriseHour, 0.1f);
 	const float NightLen = FMath::Max(24.f - DayLen, 0.1f);
 
+	auto Smooth = [](float A, float B, float X) { return FMath::SmoothStep(A, B, X); };
+
 	float SunAngle;
 	if (IsDayHour(TimeOfDay))
 	{
@@ -175,16 +190,65 @@ void ADayNightCycle::UpdateLighting()
 		SunAngle = 180.f + SinceSunset / NightLen * 180.f;
 	}
 
-	// Hauteur du soleil (0 = horizon, 1 = zénith), adoucie près de l'horizon.
-	const float Elevation = FMath::Sin(FMath::DegreesToRadians(SunAngle));
-	const float DayFactor = FMath::SmoothStep(-0.05f, 0.2f, Elevation);
+	// Lune : même course que le soleil, mais elle se lève un peu avant le coucher et se couche
+	// un peu après le lever, pour qu'il n'y ait jamais de moment sans aucune source.
+	const float Overlap = FMath::Clamp(MoonOverlapHours, 0.f, DayLen * 0.4f);
+	const float MoonSpan = NightLen + 2.f * Overlap;
+	float SinceMoonrise = TimeOfDay - (SunsetHour - Overlap);
+	SinceMoonrise = FMath::Fmod(SinceMoonrise + 48.f, 24.f);
+	const float MoonAngle = SinceMoonrise <= MoonSpan
+		? SinceMoonrise / MoonSpan * 180.f
+		: 180.f + (SinceMoonrise - MoonSpan) / FMath::Max(24.f - MoonSpan, 0.1f) * 180.f;
+	MoonDir = -FRotator(-MoonAngle, SunYaw, 0.f).Vector();
 
+	// ---------- Facteurs d'ambiance ----------
+	const float SunEl = FMath::Sin(FMath::DegreesToRadians(SunAngle));      // -1..1
+	const float DayFactor = Smooth(-0.03f, 0.22f, SunEl);                      // soleil qui éclaire
+	const float NightFactor = 1.f - DayFactor;
+	const float Golden = DayFactor * (1.f - Smooth(0.05f, 0.4f, SunEl));       // soleil rasant
+	const float Twilight = Smooth(-0.3f, -0.02f, SunEl) * NightFactor;         // juste sous l'horizon
+	const float MoonUp = Smooth(-0.02f, 0.2f, static_cast<float>(MoonDir.Z));
+	const float Moonlit = MoonUp * NightFactor;
+
+	// ---------- Soleil : blanc brûlant à midi, orange profond au ras de l'horizon ----------
 	if (SunLight)
 	{
 		SunLight->SetActorRotation(FRotator(-SunAngle, SunYaw, 0.f).Quaternion());
 		if (ULightComponent* Light = SunLight->GetLightComponent())
 		{
 			Light->SetIntensity(BaseSunIntensity * DayFactor);
+			if (UDirectionalLightComponent* Dir = Cast<UDirectionalLightComponent>(Light))
+			{
+				Dir->SetForwardShadingPriority(DayFactor > 0.5f ? 1 : 0);
+			}
+			Light->SetUseTemperature(true);
+			Light->SetTemperature(FMath::Lerp(SunNoonTemperature, SunGoldenTemperature, 1.f - Smooth(0.f, 0.45f, SunEl)));
+		}
+	}
+
+	// ---------- Lune : lumière froide ----------
+	if (MoonLight)
+	{
+		MoonLight->SetWorldRotation((-MoonDir).Rotation());
+		MoonLight->SetLightColor(MoonColor);
+		MoonLight->SetIntensity(MoonIntensity * Moonlit);
+		MoonLight->SetVolumetricScatteringIntensity(0.4f);
+		// Lumière principale (brouillard volumétrique, translucides) : le soleil le jour, la lune la nuit
+		MoonLight->SetForwardShadingPriority(DayFactor > 0.5f ? 0 : 1);
+	}
+
+	if (UMaterialParameterCollection* MPC = UKLVFXSettings::Get()->AtmosphereCollection.LoadSynchronous())
+	{
+		UKismetMaterialLibrary::SetVectorParameterValue(this, MPC, TEXT("MoonDir"),
+			FLinearColor(MoonDir.X, MoonDir.Y, MoonDir.Z, Moonlit));
+	}
+
+	// ---------- Ciel : bleu nuit éclairé par la lune ----------
+	if (Atmosphere)
+	{
+		if (USkyAtmosphereComponent* Atm = Atmosphere->GetComponent())
+		{
+			Atm->SetSkyLuminanceFactor(FMath::Lerp(NightSkyLuminance, BaseSkyLuminance, DayFactor));
 		}
 	}
 
@@ -193,41 +257,55 @@ void ADayNightCycle::UpdateLighting()
 		if (USkyLightComponent* Sky = SkyLight->GetLightComponent())
 		{
 			Sky->SetIntensity(BaseSkyIntensity * FMath::Lerp(NightSkyLightScale, 1.f, DayFactor));
+			Sky->SetLightColor(FMath::Lerp(NightSkyLightTint, FLinearColor::White, DayFactor));
 		}
 	}
 
+	// ---------- Brouillard : brume beige le jour, orange à l'heure dorée, mauve au crépuscule, bleu la nuit ----------
 	if (Fog)
 	{
 		if (UExponentialHeightFogComponent* FogComp = Fog->GetComponent())
 		{
-			const float FogScale = FMath::Lerp(NightFogScale, 1.f, DayFactor);
-			FogComp->SetFogInscatteringColor(BaseFogColor * FogScale);
-			FogComp->SetDirectionalInscatteringColor(BaseFogDirectionalColor * DayFactor);
+			const FLinearColor NightCol = FMath::Lerp(FogNightColor, FogTwilightColor, Twilight);
+			const FLinearColor DayCol = FMath::Lerp(BaseFogColor, FogGoldenColor, Golden);
+			FogComp->SetFogInscatteringColor(FMath::Lerp(NightCol, DayCol, DayFactor));
+			FogComp->SetDirectionalInscatteringColor(BaseFogDirectionalColor * DayFactor * (1.f + 1.5f * Golden));
 		}
 	}
 
-	// Lune : même course que le soleil, décalée d'une demi-journée (au zénith à minuit).
-	const float MoonAngle = FMath::Fmod(SunAngle + 180.f, 360.f);
-	MoonDir = -FRotator(-MoonAngle, SunYaw, 0.f).Vector();
-	const float MoonUp = FMath::SmoothStep(-0.04f, 0.18f, static_cast<float>(MoonDir.Z));
-	const float NightFactor = 1.f - DayFactor;
-
-	if (MoonLight)
-	{
-		MoonLight->SetWorldRotation((-MoonDir).Rotation());
-		MoonLight->SetLightColor(MoonColor);
-		MoonLight->SetIntensity(MoonIntensity * MoonUp * NightFactor);
-	}
-
-	if (UMaterialParameterCollection* MPC = UKLVFXSettings::Get()->AtmosphereCollection.LoadSynchronous())
-	{
-		UKismetMaterialLibrary::SetVectorParameterValue(this, MPC, TEXT("MoonDir"),
-			FLinearColor(MoonDir.X, MoonDir.Y, MoonDir.Z, MoonUp * NightFactor));
-	}
+	// ---------- Exposition : l'oeil s'adapte à la lumière qui arrive au sol ----------
+	// Éclairement d'un sol plat par le soleil et la lune, comparé à celui de l'astre au zénith.
+	const float SunGround = BaseSunIntensity * DayFactor * FMath::Max(SunEl, 0.02f);
+	const float MoonGround = MoonIntensity * Moonlit * FMath::Max(static_cast<float>(MoonDir.Z), 0.02f);
+	const float RefGround = FMath::Max(FMath::Lerp(MoonIntensity, BaseSunIntensity, DayFactor), 0.01f);
+	const float Ground = FMath::Max(SunGround + MoonGround, RefGround * 0.02f);
+	const float Adapt = FMath::Clamp(ExposureAdaptation * FMath::Log2(RefGround / Ground), 0.f, MaxExposureBoost);
+	const float Bias = Adapt + NightExposureBias * NightFactor;
 
 	if (PostProcess)
 	{
-		PostProcess->Settings.bOverride_AutoExposureBias = true;
-		PostProcess->Settings.AutoExposureBias = BaseExposureBias + FMath::Lerp(NightExposureBias, 0.f, DayFactor);
+		FPostProcessSettings& S = PostProcess->Settings;
+		S.bOverride_AutoExposureBias = true;
+		S.AutoExposureBias = BaseExposureBias + Bias;
+
+		if (bDriveColorGrading)
+		{
+			// Étalonnage "désert de cinéma" : ombres froides, hautes lumières chaudes ; nuit bleue et désaturée
+			const float N = NightFactor;
+			S.bOverride_ColorSaturation = true;
+			S.ColorSaturation = FVector4(1.f, 1.f, 1.f, FMath::Lerp(0.9f, 0.85f, N));
+			S.bOverride_ColorContrast = true;
+			S.ColorContrast = FVector4(1.f, 1.f, 1.f, FMath::Lerp(1.1f, 1.05f, N));
+			S.bOverride_ColorGain = true;
+			const FVector4 DayGain(1.f + 0.05f * Golden, 1.f - 0.01f * Golden, 1.f - 0.08f * Golden, 1.f);
+			const FVector4 NightGain(0.74f, 0.92f, 1.28f, 1.f);
+			S.ColorGain = DayGain + (NightGain - DayGain) * N;
+			S.bOverride_ColorGammaShadows = true;
+			S.ColorGammaShadows = FVector4(FMath::Lerp(0.97f, 0.93f, N), 1.f, FMath::Lerp(1.05f, 1.1f, N), 1.f);
+			S.bOverride_ColorGainHighlights = true;
+			S.ColorGainHighlights = FVector4(FMath::Lerp(1.05f, 0.96f, N), 1.f, FMath::Lerp(0.93f, 1.04f, N), 1.f);
+			S.bOverride_VignetteIntensity = true;
+			S.VignetteIntensity = FMath::Lerp(0.45f, 0.6f, N);
+		}
 	}
 }

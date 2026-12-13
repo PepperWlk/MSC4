@@ -1,8 +1,10 @@
 #include "EnemyBase.h"
 #include "EnemyAIController.h"
 #include "EnemyProjectile.h"
+#include "../Camp/BanditCamp.h"
 #include "../../Stats/ProgressionComponent.h"
 #include "../../UI/DamageNumberWidget.h"
+#include "../../UI/CombatFeedback.h"
 #include "../../VFX/KLVFX.h"
 #include "../../VFX/KLFootstepVFXComponent.h"
 #include "Components/WidgetComponent.h"
@@ -57,6 +59,16 @@ void AEnemyBase::BeginPlay()
 			}
 		}
 	}
+}
+
+ABanditCamp* AEnemyBase::GetHomeCamp() const
+{
+	return HomeCamp.Get();
+}
+
+void AEnemyBase::SetHomeCamp(ABanditCamp* Camp)
+{
+	HomeCamp = Camp;
 }
 
 bool AEnemyBase::CanAttack() const
@@ -116,23 +128,31 @@ float AEnemyBase::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent
 
 	Health -= Applied;
 	PlayHitFeedback(Applied, DamageCauser, Health <= 0.f);
+
+	// Nombre de dégâts flottant
+	if (Applied > 0.f)
+	{
+		const EKLDamageKind Kind = Health <= 0.f ? EKLDamageKind::Kill
+			: (Applied >= UKLVFXSettings::Get()->HeavyHitDamage ? EKLDamageKind::DealtHeavy : EKLDamageKind::Dealt);
+		UKLCombatFeedbackSubsystem::ShowDamage(this, Applied, Kind);
+	}
+
+	// Un bandit attaqué donne l'alerte à tout son camp
+	if (ABanditCamp* Camp = HomeCamp.Get())
+	{
+		Camp->RaiseAlarm();
+	}
 	if (Health <= 0.f)
 	{
 		Die(EventInstigator);
 		return Applied;
 	}
 
-	if (CachedDamageWidget)
+	// Sursaut : un coup du joueur interrompt brièvement l'ennemi
+	const APawn* CauserPawn = Cast<APawn>(DamageCauser);
+	if (Applied > 0.f && CauserPawn && CauserPawn->IsPlayerControlled() && !IsStunned())
 	{
-		if (UDamageNumberWidget* Number = Cast<UDamageNumberWidget>(CachedDamageWidget->GetUserWidgetObject()))
-		{
-			Number->SetDamage(Applied);
-		}
-		CachedDamageWidget->SetVisibility(true);
-		GetWorldTimerManager().SetTimer(DamageWidgetTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
-		{
-			if (CachedDamageWidget) CachedDamageWidget->SetVisibility(false);
-		}), DamageNumberDuration, false);
+		Stun(HitFlinchDuration);
 	}
 	return Applied;
 }

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
@@ -9,6 +9,7 @@ class UCharacterMovementComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UPlayerStatsComponent;
+class UAnimInstance;
 
 /**
  * Déplacements et caméra du joueur, réglés pour être fluides et réactifs.
@@ -61,6 +62,41 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Feel", meta = (ClampMin = "0", ClampMax = "1"))
 	float AirControl = 0.4f;
+
+	/**
+	 * La caméra dicte l'orientation : à l'arrêt seule la tête suit la caméra, le corps pivote quand on regarde
+	 * trop sur le côté (TurnInPlaceAngle) ; en marche le corps fait face à la caméra.
+	 * Décoché : le perso se tourne vers sa direction de marche.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Feel")
+	bool bFaceCameraDirection = true;
+
+	/** En marche : vitesse à laquelle le corps rattrape l'orientation de la caméra (degrés / s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Feel")
+	float CameraFacingRotationRate = 720.f;
+
+	/** À l'arrêt : écart caméra / corps au-delà duquel le corps se retourne (degrés). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Look")
+	float TurnInPlaceAngle = 80.f;
+
+	/** À l'arrêt : vitesse du demi-tour du corps (degrés / s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Look")
+	float TurnInPlaceRate = 360.f;
+
+	/** Rotation max de la tête + cou sur le côté (degrés). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Look")
+	float HeadMaxYaw = 80.f;
+
+	/** Inclinaison max de la tête vers le haut / bas (degrés). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Look")
+	float HeadMaxPitch = 35.f;
+
+	/** Inverse le hochement si la tête part dans le mauvais sens (1 ou -1). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Look")
+	float HeadPitchSign = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Look")
+	float HeadInterpSpeed = 10.f;
 
 	// ---------- Sprint / endurance ----------
 
@@ -127,6 +163,8 @@ protected:
 	virtual void BeginPlay() override;
 
 	void ConfigureMovement();
+	void UpdateBodyAndHead(float DeltaTime, bool bHasInput);
+	void ApplyHeadLook();
 	void ConfigureCamera();
 
 	UPROPERTY(Transient)
@@ -148,4 +186,11 @@ protected:
 	bool bIsSprinting = false;
 	bool bIsExhausted = false;
 	float BaseArmLength = 400.f;
+
+	bool bTurningInPlace = false;
+	float HeadYaw = 0.f;
+	float HeadPitch = 0.f;
+	TWeakObjectPtr<UAnimInstance> LookAnimInstance;
+	FStructProperty* NeckLookProp = nullptr;
+	FStructProperty* HeadLookProp = nullptr;
 };

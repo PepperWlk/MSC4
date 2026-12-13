@@ -7,6 +7,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "../EnemyPlugins/Storm/StormSpawner.h"
+#include "KLInteriorSubsystem.h"
 
 AKLGroundDust::AKLGroundDust()
 {
@@ -38,6 +39,17 @@ void AKLGroundDust::BeginPlay()
 void AKLGroundDust::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	// Dans un intérieur abrité : pas de sable qui vole
+	const bool bSheltered = UKLInteriorSubsystem::IsPlayerSheltered(this);
+	if (bSheltered == Dust->IsVisible()) // l'état vient de changer
+	{
+		Dust->SetVisibility(!bSheltered);
+		if (bSheltered) Dust->Deactivate(); else Dust->Activate(true);
+		LastRate = -1.f;
+		LastAlpha = -1.f;
+	}
+	if (bSheltered) return;
 
 	// La zone d'apparition suit les pieds du joueur, décalée face au vent
 	if (const ACharacter* Player = UGameplayStatics::GetPlayerCharacter(this, 0))

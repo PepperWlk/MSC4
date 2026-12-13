@@ -1,11 +1,20 @@
 #include "MapGenerator.h"
+#include "NPC/TownZone.h"
 
+#include "Components/BoxComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 
 namespace
 {
     constexpr int32 WaterSegments = 48;
     constexpr float MaxOasisInfluence = 4.0f; // Étendue de l'influence pour accepter de plus grands rayons
+
+    // Arrondi de la crête des grandes dunes (0 = arête vive)
+    constexpr float DuneCrestSoftness = 0.12f;
+    // Rayon de lissage du relief, en cellules (0 = aucun) : adoucit falaises et crêtes
+    constexpr float ReliefSmoothing = 1.2f;
 
     inline float Smooth01(float T)
     {
@@ -112,12 +121,143 @@ void AMapGenerator::OnConstruction(const FTransform& Transform)
     }
 }
 
+void AMapGenerator::BeginPlay()
+{
+    Super::BeginPlay();
+
+    // Toutes les villes sont chargées ici : GetTerrainHeightAtWorld doit voir les mêmes zones que le mesh
+    GatherProtectedZones();
+}
+
+FVector2D AMapGenerator::QuadrantOffset() const
+{
+    const float Size = GridSize * CellSize;
+    return FVector2D(
+        (Quadrant == EMapQuadrant::TopRight || Quadrant == EMapQuadrant::BottomRight) ? Size : 0.0f,
+        (Quadrant == EMapQuadrant::BottomLeft || Quadrant == EMapQuadrant::BottomRight) ? Size : 0.0f);
+}
+
+void AMapGenerator::GatherProtectedZones()
+{
+    if (bProtectTownZones)
+    {
+        if (UWorld* World = GetWorld())
+        {
+            TArray<FMapFlatZone> Found;
+            for (TActorIterator<ATownZone> It(World); It; ++It)
+            {
+                const UBoxComponent* Box = It->GetBounds();
+                if (!Box) continue;
+
+                const FVector Extent = Box->GetScaledBoxExtent();
+                FMapFlatZone Zone;
+                Zone.Center = Box->GetComponentLocation();
+                Zone.Radius = FMath::Max(Extent.X, Extent.Y) + TownProtectMargin;
+                Zone.Falloff = TownProtectFalloff;
+                Found.Add(Zone);
+            }
+
+            // Au chargement d'un niveau les villes peuvent ne pas exister encore : on garde le cache
+            if (Found.Num() > 0)
+            {
+                CachedTownZones = MoveTemp(Found);
+            }
+        }
+    }
+
+    // Monde -> coordonnées de la grille globale (celles de ComputeHeight)
+    const FTransform& T = GetActorTransform();
+    const FVector2D Offset = QuadrantOffset();
+
+    ProtectedZones.Reset();
+    auto AddZone = [&](const FMapFlatZone& Zone)
+    {
+        const FVector Local = T.InverseTransformPosition(Zone.Center);
+        FProtectedZone2D Z;
+        Z.Center = Offset + FVector2D(Local.X, Local.Y);
+        Z.Radius = Zone.Radius;
+        Z.Falloff = FMath::Max(Zone.Falloff, 1.0f);
+        ProtectedZones.Add(Z);
+    };
+
+    if (bProtectTownZones)
+    {
+        for (const FMapFlatZone& Zone : CachedTownZones) AddZone(Zone);
+    }
+    for (const FMapFlatZone& Zone : ExtraFlatZones) AddZone(Zone);
+}
+
+float AMapGenerator::ReliefMask(float X, float Y) const
+{
+    float Mask = 1.0f;
+    for (const FProtectedZone2D& Z : ProtectedZones)
+    {
+        const float D = FVector2D::Distance(FVector2D(X, Y), Z.Center);
+        Mask = FMath::Min(Mask, Smooth01((D - Z.Radius) / Z.Falloff));
+    }
+    return Mask;
+}
+
+float AMapGenerator::ComputeRelief(float Cx, float Cy) const
+{
+    float Relief = 0.0f;
+
+    // Collines douces à grande échelle
+    if (HillHeight > 0.0f)
+    {
+        const float Hill = FMath::PerlinNoise2D(FVector2D(Cx * 0.006f + 201.7f, Cy * 0.006f + 93.1f));
+        Relief += (Hill + 0.25f) * HillHeight;
+    }
+
+    // Grandes dunes en crêtes, orientées par le vent
+    if (BigDuneHeight > 0.0f)
+    {
+        const float Angle = FMath::DegreesToRadians(DuneWindAngle + 10.0f);
+        const float Along = Cx * FMath::Cos(Angle) + Cy * FMath::Sin(Angle);
+        float Across = -Cx * FMath::Sin(Angle) + Cy * FMath::Cos(Angle);
+        Across += 6.0f * FMath::PerlinNoise2D(FVector2D(Along * 0.015f + 61.0f, Across * 0.015f + 17.0f));
+
+        // |n| fait une arête vive que la grille transforme en dents de scie : on l'arrondit (sqrt(n² + e))
+        const float N = FMath::PerlinNoise2D(
+            FVector2D(Across * BigDuneFrequency + 300.0f, Along * BigDuneFrequency * DuneStretch + 400.0f));
+        const float SoftAbs = FMath::Sqrt(N * N + DuneCrestSoftness * DuneCrestSoftness) - DuneCrestSoftness;
+        const float Ridge = FMath::Clamp(1.0f - SoftAbs, 0.0f, 1.0f);
+        Relief += Smooth01(Ridge) * Ridge * BigDuneHeight;
+    }
+
+    // Mesas : plateaux à bords abrupts et en strates
+    if (MesaHeight > 0.0f)
+    {
+        const float N = FMath::PerlinNoise2D(FVector2D(Cx * MesaFrequency + 7.7f, Cy * MesaFrequency + 3.3f))
+            + 0.2f * FMath::PerlinNoise2D(FVector2D(Cx * MesaFrequency * 2.3f + 51.0f, Cy * MesaFrequency * 2.3f + 29.0f));
+
+        const float Plateau = Smooth01((N - MesaThreshold) / MesaCliffWidth);
+        if (Plateau > 0.0f)
+        {
+            // Sommet légèrement irrégulier
+            const float TopNoise = 1.0f + 0.08f * FMath::PerlinNoise2D(FVector2D(Cx * 0.08f + 5.0f, Cy * 0.08f + 9.0f));
+            float MesaH = Plateau * MesaHeight * TopNoise;
+
+            if (MesaTerraceStep > 1.0f)
+            {
+                const float S = MesaH / MesaTerraceStep;
+                const float F = FMath::FloorToFloat(S);
+                MesaH = (F + Smooth01((S - F - 0.55f) / 0.2f)) * MesaTerraceStep;
+            }
+            Relief += MesaH;
+        }
+    }
+
+    return Relief;
+}
+
 void AMapGenerator::GenerateMap()
 {
     if (!DesertMesh || !WaterMesh) return;
 
     ClearGenerated();
     ApplyMaterials();
+    GatherProtectedZones();
 
     GridVerts = GridSize + 1;
     BuildTerrainMesh();
@@ -244,6 +384,29 @@ float AMapGenerator::ComputeHeight(float X, float Y, float GlobalMapExtent, cons
             const float F = FMath::FloorToFloat(S);
             const float Terraced = (F + Smooth01((S - F - 0.2f) / 0.12f)) * TerraceStep;
             Height = FMath::Lerp(Height, Terraced, WRocky * 0.95f);
+        }
+    }
+
+    // --- RELIEF (mesas, grandes dunes, collines) hors villes et oasis ---
+    if (bEnableRelief && WDesert > 0.01f)
+    {
+        const float OasisClear = Smooth01((OasisDist - 3.0f) / 2.5f);
+        const float Mask = ReliefMask(X, Y) * OasisClear * WDesert;
+        if (Mask > 0.0f)
+        {
+            // Moyenne sur un petit disque : évite le crénelage des pentes raides sur la grille
+            float Relief = ComputeRelief(Cx, Cy);
+            if (ReliefSmoothing > 0.0f)
+            {
+                const float R = ReliefSmoothing;
+                const float D = R * 0.7071f;
+                Relief = Relief * 0.2f + 0.1f * (
+                    ComputeRelief(Cx + R, Cy) + ComputeRelief(Cx - R, Cy) +
+                    ComputeRelief(Cx, Cy + R) + ComputeRelief(Cx, Cy - R) +
+                    ComputeRelief(Cx + D, Cy + D) + ComputeRelief(Cx - D, Cy - D) +
+                    ComputeRelief(Cx + D, Cy - D) + ComputeRelief(Cx - D, Cy + D));
+            }
+            Height += Relief * Mask;
         }
     }
 

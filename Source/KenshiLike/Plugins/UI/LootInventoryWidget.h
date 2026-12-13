@@ -23,7 +23,11 @@ public:
 
 	void Close();
 
+	/** Diffusé quand la fenêtre quitte l'écran (Échap, Close ou RemoveFromParent). */
+	FSimpleMulticastDelegate OnLootClosed;
+
 protected:
+	virtual void NativeDestruct() override;
 	virtual void NativeOnInitialized() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 

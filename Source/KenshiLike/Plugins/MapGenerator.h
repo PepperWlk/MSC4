@@ -31,6 +31,32 @@ struct FDesertOasis
     float ShapeY = 0.0f;
 };
 
+/** Zone protégée du relief (ville, camp...) : le terrain y garde sa hauteur de base. Coordonnées monde. */
+USTRUCT(BlueprintType)
+struct FMapFlatZone
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+    FVector Center = FVector::ZeroVector;
+
+    /** Rayon totalement protégé. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "0.0"))
+    float Radius = 5000.0f;
+
+    /** Distance sur laquelle le relief revient progressivement. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "1.0"))
+    float Falloff = 5000.0f;
+};
+
+/** Version interne (coordonnées de la grille globale). */
+struct FProtectedZone2D
+{
+    FVector2D Center = FVector2D::ZeroVector;
+    float Radius = 0.0f;
+    float Falloff = 1.0f;
+};
+
 UCLASS()
 class KENSHILIKE_API AMapGenerator : public AActor
 {
@@ -47,6 +73,7 @@ public:
 
 protected:
     virtual void OnConstruction(const FTransform& Transform) override;
+    virtual void BeginPlay() override;
 
     UPROPERTY(VisibleAnywhere, Category = "Map")
     TObjectPtr<UProceduralMeshComponent> DesertMesh;
@@ -127,6 +154,61 @@ protected:
     UPROPERTY(EditAnywhere, Category = "Map|Oasis", meta = (ClampMin = "0.5", ClampMax = "3.0"))
     float WaterRadiusRatio = 2.2f; // L'eau s'étale sur une très large portion de l'oasis
 
+    // --- Relief : mesas et grandes dunes (ajoutés par-dessus le terrain de base) ---
+    // Le relief est coupé dans les villes et autour des oasis : ce qui y est posé ne bouge pas.
+
+    UPROPERTY(EditAnywhere, Category = "Map|Relief")
+    bool bEnableRelief = true;
+
+    /** Hauteur des plateaux rocheux (mesas). */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Mesas", meta = (ClampMin = "0.0"))
+    float MesaHeight = 2200.0f;
+
+    /** Fréquence des mesas, en cycles par cellule (plus petit = mesas plus grandes et plus rares). */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Mesas", meta = (ClampMin = "0.0001"))
+    float MesaFrequency = 0.016f;
+
+    /** Seuil du bruit au-dessus duquel une mesa apparaît (plus haut = moins de mesas). */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Mesas", meta = (ClampMin = "-1.0", ClampMax = "1.0"))
+    float MesaThreshold = 0.28f;
+
+    /** Largeur de la pente des falaises dans l'espace du bruit (plus petit = falaises plus abruptes). */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Mesas", meta = (ClampMin = "0.005", ClampMax = "0.5"))
+    float MesaCliffWidth = 0.07f;
+
+    /** Hauteur d'une strate des falaises (0 = pas de strates). */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Mesas", meta = (ClampMin = "0.0"))
+    float MesaTerraceStep = 450.0f;
+
+    /** Grandes dunes ondulées entre les mesas. */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Dunes", meta = (ClampMin = "0.0"))
+    float BigDuneHeight = 420.0f;
+
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Dunes", meta = (ClampMin = "0.0001"))
+    float BigDuneFrequency = 0.022f;
+    /** Collines douces à grande échelle. */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Dunes", meta = (ClampMin = "0.0"))
+    float HillHeight = 700.0f;
+
+    /** Protège automatiquement chaque TownZone du niveau. */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Protection")
+    bool bProtectTownZones = true;
+
+    /** Marge ajoutée autour de la boîte d'une ville (en unités). */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Protection", meta = (ClampMin = "0.0"))
+    float TownProtectMargin = 2500.0f;
+
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Protection", meta = (ClampMin = "1.0"))
+    float TownProtectFalloff = 7000.0f;
+
+    /** Autres zones à garder à plat (camps, points d'intérêt...). */
+    UPROPERTY(EditAnywhere, Category = "Map|Relief|Protection")
+    TArray<FMapFlatZone> ExtraFlatZones;
+
+    /** Dernières villes trouvées (gardées si les TownZone ne sont pas encore chargées à la construction). */
+    UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Map|Relief|Protection")
+    TArray<FMapFlatZone> CachedTownZones;
+
     // Matériaux
     UPROPERTY(EditAnywhere, Category = "Map|Appearance")
     TObjectPtr<UMaterialInterface> DesertMaterial;
@@ -147,6 +229,15 @@ private:
     float ComputeHeight(float X, float Y, float GlobalMapExtent, const float* W, float OasisDist) const;
 
     float SampleHeightAtWorld(float WorldX, float WorldY, float GlobalMapExtent) const;
+
+    /** Relief ajouté (mesas + dunes + collines), avant masquage. */
+    float ComputeRelief(float Cx, float Cy) const;
+    /** 1 = relief complet, 0 = zone protégée. */
+    float ReliefMask(float X, float Y) const;
+    void GatherProtectedZones();
+    FVector2D QuadrantOffset() const;
+
+    TArray<FProtectedZone2D> ProtectedZones;
     FVector SampleNormalAtWorld(float WorldX, float WorldY, float GlobalMapExtent) const;
 
     TArray<FLinearColor> TerrainTint;

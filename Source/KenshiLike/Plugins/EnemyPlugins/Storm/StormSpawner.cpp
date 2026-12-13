@@ -4,6 +4,7 @@
 #include "../Beasts/KLBeast.h"
 #include "../Camp/BanditCamp.h"
 #include "../../NPC/TownZone.h"
+#include "../../World/KLInteriorSubsystem.h"
 #include "Components/BoxComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "../../VFX/KLVFX.h"
@@ -40,6 +41,8 @@ AStormSpawner::AStormSpawner()
 
 bool AStormSpawner::IsPlayerInTown() const
 {
+	// Un intérieur abrité (bar, forge...) compte comme la ville : aucune bête n'arrive
+	if (UKLInteriorSubsystem::IsPlayerSheltered(this)) return true;
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
 	return Player && ATownZone::FindTownAt(GetWorld(), Player->GetActorLocation()) != nullptr;
 }
@@ -199,8 +202,13 @@ void AStormSpawner::Tick(float DeltaSeconds)
 		ApplyAtmosphere();
 	}
 
+	const bool bSheltered = UKLInteriorSubsystem::IsPlayerSheltered(this);
+
 	if (LocalStorm)
 	{
+		// Le sable attaché au joueur ne le suit pas dans un intérieur
+		LocalStorm->SetVisibility(!bSheltered);
+
 		// NS_KL_StormLocal : le débit de sable suit l'intensité de la tempête
 		LocalStorm->SetVariableFloat(TEXT("Intensity"), Intensity);
 		LocalStorm->SetVariableFloat(TEXT("SpawnRate"), Intensity * 70.f);
@@ -210,7 +218,7 @@ void AStormSpawner::Tick(float DeltaSeconds)
 		}
 	}
 
-	if (Intensity > 0.6f && TargetIntensity > 0.f && Now >= NextLightning)
+	if (!bSheltered && Intensity > 0.6f && TargetIntensity > 0.f && Now >= NextLightning)
 	{
 		SpawnLightning();
 		NextLightning = Now + FMath::FRandRange(LightningIntervalMin, LightningIntervalMax) * (bRedStorm ? 0.5f : 1.f);

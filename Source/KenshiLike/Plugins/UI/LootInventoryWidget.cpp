@@ -39,6 +39,13 @@ void ULootInventoryWidget::Close()
 	}
 }
 
+void ULootInventoryWidget::NativeDestruct()
+{
+	OnLootClosed.Broadcast();
+	OnLootClosed.Clear();
+	Super::NativeDestruct();
+}
+
 FReply ULootInventoryWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (InKeyEvent.GetKey() == EKeys::Escape)

@@ -75,3 +75,6 @@ DerivedDataCache/*
 
 #FAB
 Content/Fab/*
+
+# Blender backups
+*.blend1

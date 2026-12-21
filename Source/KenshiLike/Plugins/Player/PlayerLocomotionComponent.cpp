@@ -29,12 +29,18 @@ void UPlayerLocomotionComponent::UpdateBodyAndHead(float DeltaTime, bool bHasInp
 	}
 
 	const bool bDead = Character->GetMesh() && Character->GetMesh()->IsSimulatingPhysics();
-	if (!bDead && (bHasInput || bTurningInPlace))
+	const bool bForced = GetWorld()->GetTimeSeconds() < ForcedYawUntil;
+	if (!bDead && (bForced || bHasInput || bTurningInPlace))
 	{
-		const float Rate = bHasInput ? CameraFacingRotationRate : TurnInPlaceRate;
-		const float Step = FMath::Clamp(Offset, -Rate * DeltaTime, Rate * DeltaTime);
+		// Rapprochement amorti (exponentiel) plafonné par une vitesse max : démarre vite, finit en douceur,
+		// sans le « cran » d'une rotation à vitesse constante qui s'arrête net.
+		const float TargetOffset = bForced ? FRotator::NormalizeAxis(ForcedYaw - BodyYaw) : Offset;
+		const float Rate = bForced ? FMath::Max(CameraFacingRotationRate, 1080.f) : (bHasInput ? CameraFacingRotationRate : TurnInPlaceRate);
+		const float Sharpness = bForced ? FaceYawSharpness : RotationSharpness;
+		float Step = TargetOffset * (1.f - FMath::Exp(-Sharpness * DeltaTime));
+		Step = FMath::Clamp(Step, -Rate * DeltaTime, Rate * DeltaTime);
 		Character->SetActorRotation(FRotator(0.f, BodyYaw + Step, 0.f));
-		if (FMath::Abs(Offset - Step) < 4.f) bTurningInPlace = false;
+		if (!bForced && FMath::Abs(TargetOffset - Step) < 2.f) bTurningInPlace = false;
 	}
 
 	// --- Tête : regarde là où regarde la caméra, dans les limites du cou ---
@@ -152,6 +158,13 @@ void UPlayerLocomotionComponent::ConfigureCamera()
 		Camera->bUsePawnControlRotation = false;
 		Camera->SetFieldOfView(BaseFOV);
 	}
+}
+
+void UPlayerLocomotionComponent::FaceYaw(float Yaw, float Duration)
+{
+	ForcedYaw = Yaw;
+	ForcedYawUntil = GetWorld()->GetTimeSeconds() + FMath::Max(Duration, 0.f);
+	bTurningInPlace = false;
 }
 
 void UPlayerLocomotionComponent::SetSprinting(bool bSprint)

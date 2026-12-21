@@ -103,23 +103,52 @@ bool ABanditCampSpawner::IsValidCampSite(const FVector2D& XY, float MinBetween, 
 	return true;
 }
 
+ABanditCamp* ABanditCampSpawner::SpawnCamp(const FTransform& T, int32 DecorSeed)
+{
+	ABanditCamp* Camp = GetWorld()->SpawnActorDeferred<ABanditCamp>(CampClass, T, this, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Camp) return nullptr;
+
+	Camp->CampName = FText::FromString(FString::Printf(TEXT("Camp de bandits %d"), Camps.Num() + 1));
+	Camp->DecorSeed = DecorSeed;
+	Camp->FinishSpawning(T);
+	Camps.Add(Camp);
+#if WITH_EDITOR
+	Camp->SetActorLabel(Camp->CampName.ToString());
+#endif
+	return Camp;
+}
+
 void ABanditCampSpawner::BeginPlay()
 {
 	Super::BeginPlay();
-	if (!CampClass || CampCount <= 0) return;
+	if (!CampClass) return;
 
-	if (const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0))
+	// Emplacements figés : le monde est identique à chaque partie / boucle
+	if (FixedSites.Num() > 0)
 	{
-		PlayerStart = Player->GetActorLocation();
-		bHasPlayerStart = true;
-	}
-	else
-	{
-		for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+		for (const FBanditCampSite& Site : FixedSites)
 		{
-			PlayerStart = It->GetActorLocation();
+			SpawnCamp(Site.Transform, Site.DecorSeed != 0 ? Site.DecorSeed : 1);
+		}
+		UE_LOG(LogTemp, Log, TEXT("[BanditCampSpawner] %d camps aux emplacements figes"), Camps.Num());
+		return;
+	}
+	if (CampCount <= 0) return;
+
+	// Le PlayerStart (fixe) d'abord : la position du pion peut venir d'une sauvegarde
+	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+	{
+		PlayerStart = It->GetActorLocation();
+		bHasPlayerStart = true;
+		break;
+	}
+	if (!bHasPlayerStart)
+	{
+		if (const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			PlayerStart = Player->GetActorLocation();
 			bHasPlayerStart = true;
-			break;
 		}
 	}
 
@@ -149,17 +178,12 @@ void ABanditCampSpawner::BeginPlay()
 		}
 
 		const FTransform T(FRotator(0.f, Stream.FRandRange(0.f, 360.f), 0.f), Site);
-		ABanditCamp* Camp = GetWorld()->SpawnActorDeferred<ABanditCamp>(CampClass, T, this, nullptr,
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (!Camp) continue;
-
-		Camp->CampName = FText::FromString(FString::Printf(TEXT("Camp de bandits %d"), Camps.Num() + 1));
-		Camp->DecorSeed = Stream.RandRange(1, MAX_int32 - 1);
-		Camp->FinishSpawning(T);
-		Camps.Add(Camp);
-#if WITH_EDITOR
-		Camp->SetActorLabel(Camp->CampName.ToString());
-#endif
+		const int32 DecorSeed = Stream.RandRange(1, MAX_int32 - 1);
+		if (SpawnCamp(T, DecorSeed))
+		{
+			UE_LOG(LogTemp, Log, TEXT("[BanditCampSpawner] SITE %.1f %.1f %.1f %.2f %d"),
+				Site.X, Site.Y, Site.Z, T.Rotator().Yaw, DecorSeed);
+		}
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("[BanditCampSpawner] %d/%d camps places en %d essais"), Camps.Num(), CampCount, Tries);

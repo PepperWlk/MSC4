@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
@@ -22,4 +22,7 @@ class KENSHILIKE_API IInteractable
 
 public:
 	virtual void Interact(APawn* Player) = 0;
+
+	/** Texte affiché à côté de la touche E (« Parler », « Fouiller »...). Vide : libellé choisi d'après le type d'objet. */
+	virtual FText GetInteractLabel() const { return FText::GetEmpty(); }
 };

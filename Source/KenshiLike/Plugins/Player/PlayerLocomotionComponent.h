@@ -75,6 +75,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Feel")
 	float CameraFacingRotationRate = 720.f;
 
+	/** Douceur de la rotation du corps : plus grand = rattrape plus sec, plus petit = plus amorti. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Feel")
+	float RotationSharpness = 9.f;
+
+	/** Douceur du pivot forcé (attaques) : très rapide mais sans saut d'orientation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Feel")
+	float FaceYawSharpness = 22.f;
+
 	/** À l'arrêt : écart caméra / corps au-delà duquel le corps se retourne (degrés). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locomotion|Look")
 	float TurnInPlaceAngle = 80.f;
@@ -157,6 +165,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Locomotion")
 	bool IsExhausted() const { return bIsExhausted; }
 
+	/** Fait pivoter le corps (vite mais en douceur) vers Yaw pendant Duration secondes, ex. au début d'un coup. */
+	UFUNCTION(BlueprintCallable, Category = "Locomotion")
+	void FaceYaw(float Yaw, float Duration = 0.3f);
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
@@ -188,6 +200,8 @@ protected:
 	float BaseArmLength = 400.f;
 
 	bool bTurningInPlace = false;
+	float ForcedYaw = 0.f;
+	float ForcedYawUntil = -1.f;
 	float HeadYaw = 0.f;
 	float HeadPitch = 0.f;
 	TWeakObjectPtr<UAnimInstance> LookAnimInstance;

@@ -1,4 +1,4 @@
-#include "TaijutsuComponent.h"
+﻿#include "TaijutsuComponent.h"
 #include "../EnemyPlugins/Base/EnemyBase.h"
 #include "../Player/PlayerStatsComponent.h"
 #include "../Player/PlayerLocomotionComponent.h"
@@ -14,6 +14,7 @@
 #include "InputCoreTypes.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimInstance.h"
+#include "AlphaBlend.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/DamageType.h"
@@ -374,7 +375,12 @@ void UTaijutsuComponent::PlayAnim(const FTaijutsuSkill& Skill, UAnimSequenceBase
 
 	if (UAnimInstance* AnimInstance = Character->GetMesh()->GetAnimInstance())
 	{
-		AnimInstance->PlaySlotAnimationAsDynamicMontage(Anim, TEXT("DefaultSlot"), 0.08f, 0.15f,
+		// Techniques : corps entier (sauts, ruées), avec des fondus adoucis pour ne pas « claquer » la pose
+		FAlphaBlendArgs BlendIn(0.1f);
+		BlendIn.BlendOption = EAlphaBlendOption::HermiteCubic;
+		FAlphaBlendArgs BlendOut(0.28f);
+		BlendOut.BlendOption = EAlphaBlendOption::Sinusoidal;
+		AnimInstance->PlaySlotAnimationAsDynamicMontage_WithBlendArgs(Anim, TEXT("DefaultSlot"), BlendIn, BlendOut,
 			RateOverride > 0.f ? RateOverride : Skill.AnimPlayRate);
 	}
 }

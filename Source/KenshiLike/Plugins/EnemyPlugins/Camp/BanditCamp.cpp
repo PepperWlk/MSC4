@@ -2,6 +2,7 @@
 #include "../Base/EnemyBase.h"
 #include "../../NPC/TownZone.h"
 #include "../../World/KLCampfire.h"
+#include "../../World/KLLoopSubsystem.h"
 #include "../../VFX/KLVFX.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -405,6 +406,17 @@ void ABanditCamp::RaiseAlarm()
 		GEngine->AddOnScreenDebugMessage(-1, 3.5f, FColor(255, 80, 60),
 			FString::Printf(TEXT("%s : les bandits vous ont repéré !"), *CampName.ToString()));
 	}
+
+	// Savoir conservé d'une boucle à l'autre : ce camp existe et il est hostile
+	if (UKLLoopSubsystem* Loop = UKLLoopSubsystem::Get(this))
+	{
+		Loop->LearnFact(GetLoopFact());
+	}
+}
+
+FName ABanditCamp::GetLoopFact() const
+{
+	return FName(*(TEXT("Camp.") + CampName.ToString().Replace(TEXT(" "), TEXT("_"))));
 }
 
 void ABanditCamp::CallOff()

@@ -141,6 +141,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Camp")
 	void RaiseAlarm();
 
+	/** Nom du fait retenu par la boucle temporelle quand ce camp vous repère ("Camp.Camp_de_bandits_2"). */
+	UFUNCTION(BlueprintPure, Category = "Camp")
+	FName GetLoopFact() const;
+
 	/** Fin de l'alerte : les bandits rentrent. */
 	UFUNCTION(BlueprintCallable, Category = "Camp")
 	void CallOff();

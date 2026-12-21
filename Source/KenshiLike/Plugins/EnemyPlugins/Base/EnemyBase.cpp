@@ -182,16 +182,20 @@ void AEnemyBase::PlayHitFeedback(float Damage, const AActor* Causer, bool bKilli
 	}
 }
 
-void AEnemyBase::Die(AController* Killer)
+void AEnemyBase::AwardKillXP(AController* Killer)
 {
-	bIsDead = true;
-
 	// XP au joueur (le tueur s'il est connu, sinon le joueur local)
 	const APawn* KillerPawn = Killer ? Killer->GetPawn().Get() : UGameplayStatics::GetPlayerPawn(this, 0);
 	if (UProgressionComponent* Progression = KillerPawn ? KillerPawn->FindComponentByClass<UProgressionComponent>() : nullptr)
 	{
 		Progression->AddXP(XPReward);
 	}
+}
+
+void AEnemyBase::Die(AController* Killer)
+{
+	bIsDead = true;
+	AwardKillXP(Killer);
 
 	GetWorldTimerManager().ClearTimer(DamageWidgetTimer);
 	if (CachedDamageWidget) CachedDamageWidget->SetVisibility(false);

@@ -38,13 +38,20 @@ void ALootableItem::BeginPlay()
 
 void ALootableItem::GenerateLoot()
 {
+	// Tirage lié à la position du coffre : même contenu à chaque boucle temporelle
+	const FIntVector Cell(FMath::RoundToInt(GetActorLocation().X / 10.f), FMath::RoundToInt(GetActorLocation().Y / 10.f),
+		FMath::RoundToInt(GetActorLocation().Z / 10.f));
+	FRandomStream Stream(static_cast<int32>(GetTypeHash(Cell)));
+
 	for (const FLootEntry& Entry : LootTable)
 	{
-		if (!Entry.ItemDefinition || FMath::FRandRange(0.f, 100.f) > Entry.Chance) continue;
+		const float Roll = Stream.FRandRange(0.f, 100.f);
+		const int32 Quantity = Stream.RandRange(Entry.MinQuantity, Entry.MaxQuantity);
+		if (!Entry.ItemDefinition || Roll > Entry.Chance) continue;
 
 		bool bSuccess = false;
 		int32 Remaining = 0;
-		CachedInventory->AddItem(Entry.ItemDefinition, FMath::RandRange(Entry.MinQuantity, Entry.MaxQuantity), bSuccess, Remaining);
+		CachedInventory->AddItem(Entry.ItemDefinition, Quantity, bSuccess, Remaining);
 	}
 }
 

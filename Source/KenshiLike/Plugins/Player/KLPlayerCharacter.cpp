@@ -1,6 +1,7 @@
-#include "KLPlayerCharacter.h"
+﻿#include "KLPlayerCharacter.h"
 #include "PlayerLocomotionComponent.h"
 #include "PlayerStatsComponent.h"
+#include "Engine/OverlapResult.h"
 #include "../Core/Interactable.h"
 #include "../EnemyPlugins/Base/EnemyBase.h"
 #include "../Inventory/InventoryComponent.h"
@@ -8,8 +9,11 @@
 #include "../VFX/KLVFX.h"
 #include "../VFX/KLFootstepVFXComponent.h"
 #include "../UI/CombatFeedback.h"
+#include "../UI/InteractPromptWidget.h"
 #include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Animation/AnimInstance.h"
+#include "AlphaBlend.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camera/CameraComponent.h"
@@ -49,8 +53,20 @@ void AKLPlayerCharacter::BeginPlay()
 	}
 	UKLVFX::PreloadAll();
 
+	// Root motion ignoré : les déplacements sont pilotés par le code (élan, esquive, techniques).
+	if (UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		Anim->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	}
+
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC || !PC->IsLocalController()) return;
+
+	// Invite « E » au-dessus de l'objet interactif à portée
+	if (UInteractPromptWidget* Prompt = CreateWidget<UInteractPromptWidget>(PC, UInteractPromptWidget::StaticClass()))
+	{
+		Prompt->AddToViewport(4);
+	}
 
 	// Calque des retours de combat (nombres de dégâts, sigle « presque mort », voile rouge)
 	if (UCombatFeedbackWidget* Feedback = CreateWidget<UCombatFeedbackWidget>(PC, UCombatFeedbackWidget::StaticClass()))
@@ -161,15 +177,44 @@ void AKLPlayerCharacter::Attack()
 	bCanAttack = false;
 	CachedStats->ModifyStamina(-Cost);
 
-	// Élan vers l'avant, dans la direction de la caméra
-	SetActorRotation(FRotator(0.f, GetControlRotation().Yaw, 0.f));
-	LaunchCharacter(GetActorForwardVector() * LungeStrength, true, false);
+	// Le corps pivote rapidement (mais sans à-coup) vers la caméra
+	const float AttackYaw = GetControlRotation().Yaw;
+	if (CachedLocomotion) CachedLocomotion->FaceYaw(AttackYaw, AttackHitDelay + 0.1f);
+	else SetActorRotation(FRotator(0.f, AttackYaw, 0.f));
+
+	// Les pieds des animations d'attaque restent plantés : on ne déplace donc jamais le perso « sous » elles
+	// (sinon il glisse jambes figées). Root motion toujours ignoré.
+	//  - À l'arrêt : coup sur place, tout le corps (appuis et rotation des hanches de l'animation).
+	//  - En marche : haut du corps seul, les jambes gardent la locomotion ; petit élan ajouté à la vitesse
+	//    (jamais substitué), et seulement si l'on avance à peu près dans le sens du coup.
+	if (UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		Anim->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	}
+	const bool bMovingInput = GetCharacterMovement() && !GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero();
+	if (bMovingInput)
+	{
+		const FVector AttackDir = FRotator(0.f, AttackYaw, 0.f).Vector();
+		const FVector MoveDir = GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+		const float Facing = FVector::DotProduct(MoveDir, AttackDir);
+		if (Facing > 0.3f)
+		{
+			LaunchCharacter(AttackDir * LungeStrength * 0.45f * Facing, false, false);
+		}
+	}
 
 	if (AttackAnims.IsValidIndex(ComboIndex) && AttackAnims[ComboIndex])
 	{
 		if (UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
 		{
-			Anim->PlaySlotAnimationAsDynamicMontage(AttackAnims[ComboIndex], TEXT("DefaultSlot"), 0.08f, 0.15f, 1.5f, 1);
+			// Slot « UpperBody » : l'AnimBP le pose sur le haut du corps quand on se déplace (les jambes gardent
+			// la marche / course) et sur tout le corps à l'arrêt (appuis de l'animation d'attaque).
+			FAlphaBlendArgs BlendIn(AttackBlendIn);
+			BlendIn.BlendOption = EAlphaBlendOption::HermiteCubic;
+			FAlphaBlendArgs BlendOut(bFinisher ? AttackBlendOut * 1.4f : AttackBlendOut);
+			BlendOut.BlendOption = EAlphaBlendOption::Sinusoidal;
+			Anim->PlaySlotAnimationAsDynamicMontage_WithBlendArgs(AttackAnims[ComboIndex], TEXT("UpperBody"),
+				BlendIn, BlendOut, bFinisher ? AttackPlayRate * 0.9f : AttackPlayRate, 1);
 		}
 	}
 
@@ -268,20 +313,79 @@ void AKLPlayerCharacter::Dodge()
 // ---------------------------------------------------------------------------
 void AKLPlayerCharacter::Interact()
 {
-	if (bDead || !CachedFollowCamera) return;
-
-	const FVector Location = GetActorLocation();
-	const FVector Start = Location + FVector(0.f, 0.f, 150.f);
-	const FVector End = Location + CachedFollowCamera->GetForwardVector() * RangeInteraction;
-
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(PlayerInteract), false, this);
-	FHitResult Hit;
-	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params)) return;
-
-	if (IInteractable* Target = Cast<IInteractable>(Hit.GetActor()))
+	if (bDead) return;
+	if (IInteractable* Target = Cast<IInteractable>(FindInteractTarget()))
 	{
 		Target->Interact(this);
 	}
+}
+
+namespace
+{
+	/** Distance du point P à la boîte englobante (0 si dedans). */
+	float DistToBox(const FVector& P, const FBox& Box)
+	{
+		return FMath::Sqrt(Box.ComputeSquaredDistanceToPoint(P));
+	}
+}
+
+AActor* AKLPlayerCharacter::FindInteractTarget() const
+{
+	UWorld* World = GetWorld();
+	if (bDead || !World) return nullptr;
+
+	const FVector Location = GetActorLocation();
+	const FVector Feet = Location - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.5f);
+	const FVector View = CachedFollowCamera ? CachedFollowCamera->GetForwardVector().GetSafeNormal2D()
+	                                        : GetActorForwardVector();
+
+	// 1) Ce que l'on vise directement, s'il est à portée
+	if (CachedFollowCamera)
+	{
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(PlayerInteract), false, this);
+		FHitResult Hit;
+		const FVector Start = Location + FVector(0.f, 0.f, 60.f);
+		if (World->LineTraceSingleByChannel(Hit, Start, Start + CachedFollowCamera->GetForwardVector() * (RangeInteraction + 100.f), ECC_Visibility, Params)
+			&& Hit.GetActor() && Hit.GetActor()->Implements<UInteractable>() && Hit.Distance <= RangeInteraction + 60.f)
+		{
+			return Hit.GetActor();
+		}
+	}
+
+	// 2) Sinon l'objet interactif le plus proche, devant la caméra (ou collé au joueur)
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(PlayerInteractScan), false, this);
+	World->OverlapMultiByObjectType(Overlaps, Location, FQuat::Identity,
+		FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllObjects),
+		FCollisionShape::MakeSphere(RangeInteraction + 150.f), Params);
+
+	AActor* Best = nullptr;
+	float BestScore = TNumericLimits<float>::Max();
+	TSet<AActor*> Seen;
+	for (const FOverlapResult& O : Overlaps)
+	{
+		AActor* Actor = O.GetActor();
+		if (!Actor || Actor == this || Seen.Contains(Actor)) continue;
+		Seen.Add(Actor);
+		if (!Actor->Implements<UInteractable>()) continue;
+
+		const FBox Box = Actor->GetComponentsBoundingBox(false, true);
+		const float Dist = Box.IsValid ? FMath::Min(DistToBox(Location, Box), DistToBox(Feet, Box))
+		                               : FVector::Dist(Location, Actor->GetActorLocation());
+		if (Dist > RangeInteraction) continue;
+
+		const FVector Center = Box.IsValid ? Box.GetCenter() : Actor->GetActorLocation();
+		const float Dot = FVector::DotProduct(View, (Center - Location).GetSafeNormal2D());
+		if (Dot < 0.25f && Dist > 90.f) continue;
+
+		const float Score = Dist * (2.f - Dot);
+		if (Score < BestScore)
+		{
+			BestScore = Score;
+			Best = Actor;
+		}
+	}
+	return Best;
 }
 
 void AKLPlayerCharacter::ToggleInventory()

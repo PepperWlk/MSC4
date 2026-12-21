@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -84,6 +84,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
 	float RangeInteraction = 300.f;
 
+	/** Objet avec lequel E interagirait maintenant (visé, sinon le plus proche devant la caméra), ou nullptr. */
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	AActor* FindInteractTarget() const;
+
 	// ------------------------------------------------------------------ Combo
 	/** Animations des coups du combo, dans l'ordre (le dernier est le coup final). */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
@@ -117,6 +121,18 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float LungeStrength = 450.f;
+
+	/** Vitesse de lecture des coups du combo. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	float AttackPlayRate = 1.35f;
+
+	/** Fondu d'entrée des coups (secondes). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	float AttackBlendIn = 0.12f;
+
+	/** Fondu de sortie des coups vers la locomotion (secondes). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	float AttackBlendOut = 0.3f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float FinisherDamageMult = 1.8f;

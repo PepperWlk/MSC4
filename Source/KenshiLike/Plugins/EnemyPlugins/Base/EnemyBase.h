@@ -67,7 +67,7 @@ public:
 
 	// --- API utilisée par l'IA ---
 	bool CanAttack() const;
-	void PerformAttack(AActor* Target);
+	virtual void PerformAttack(AActor* Target);
 	bool IsDead() const { return bIsDead; }
 
 	/** Part de vie restante (0-1). */
@@ -101,7 +101,10 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
-	void Die(AController* Killer);
+	virtual void Die(AController* Killer);
+
+	/** Donne l'XP de cet ennemi au tueur (ou au joueur local). */
+	void AwardKillXP(AController* Killer);
 
 	/** Impact, flash du mesh et, au coup fatal, explosion de poussière + ralenti. */
 	void PlayHitFeedback(float Damage, const AActor* Causer, bool bKillingBlow);

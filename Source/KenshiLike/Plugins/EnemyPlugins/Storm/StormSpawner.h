@@ -4,7 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "StormSpawner.generated.h"
 
-class ASandBubble;
+class AEnemyBase;
+class ASandBurrow;
 class UNiagaraSystem;
 class UNiagaraComponent;
 class AExponentialHeightFog;
@@ -31,7 +32,7 @@ struct FStormAnimalType
 
 /**
  * Tempêtes de sable périodiques autour du joueur (parent de BP_StormSpawner).
- * Chaque tempête fait apparaître une vague d'animaux, une meute à la fois, chaque bête dans une bulle de sable.
+ * Chaque tempête fait apparaître une vague d'animaux, une meute à la fois, chaque bête s'extirpant du sol (ASandBurrow).
  * Rien n'apparaît quand le joueur est en ville (la tempête reste, sans créatures), ni près d'une ville ou d'un camp.
  */
 UCLASS()
@@ -61,11 +62,12 @@ public:
 	float StormSpawnDuration = 2.5f;
 
 	// ------------------------------------------------------------------ Vague
+	/** Nombre de meutes par tempête (chaque meute compte PackMin à PackMax bêtes). */
 	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
-	int32 EnemiesPerStormMin = 6;
+	int32 EnemiesPerStormMin = 3;
 
 	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
-	int32 EnemiesPerStormMax = 10;
+	int32 EnemiesPerStormMax = 5;
 
 	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
 	float SpawnRadiusMin = 900.f;
@@ -73,9 +75,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
 	float SpawnRadiusMax = 1900.f;
 
-	/** Pas de nouvelle tempête tant qu'il reste au moins autant d'ennemis vivants. */
+	/** Bêtes de tempête vivantes en même temps, au plus. La faune du désert et les bandits ne comptent pas. */
 	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
 	int32 MaxAliveEnemies = 24;
+
+	/** Une bête de tempête semée au-delà de cette distance disparaît à la tempête suivante. */
+	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0"))
+	float ForgetDistance = 7000.f;
+
+	/** Part des meutes qui sortent de terre dans le champ de vision du joueur (0 - 1). */
+	UPROPERTY(EditAnywhere, Category = "Storm|Spawn", meta = (ClampMin = "0", ClampMax = "1"))
+	float InViewChance = 0.65f;
 
 	// ------------------------------------------------------------------ Animaux du désert
 	/**
@@ -92,16 +102,7 @@ public:
 
 	// ------------------------------------------------------------------ Effets
 	UPROPERTY(EditAnywhere, Category = "Storm|Effects")
-	TSubclassOf<ASandBubble> BubbleClass;
-
-	UPROPERTY(EditAnywhere, Category = "Storm|Effects")
 	TObjectPtr<UNiagaraSystem> StormDustEffect;
-
-	UPROPERTY(EditAnywhere, Category = "Storm|Effects", meta = (ClampMin = "0"))
-	float BubbleRadiusMin = 150.f;
-
-	UPROPERTY(EditAnywhere, Category = "Storm|Effects", meta = (ClampMin = "0"))
-	float BubbleRadiusMax = 230.f;
 
 	// ------------------------------------------------------------------ Ambiance de la tempête
 	/** Brouillard du niveau. Trouvé automatiquement si vide. */
@@ -120,11 +121,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere")
 	FLinearColor StormFogTint = FLinearColor(0.75f, 0.5f, 0.32f);
 
-	/** Montée de la tempête avant la première bulle. */
+	/** Montée de la tempête avant la première bête. */
 	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "0.1"))
 	float StormFadeIn = 3.5f;
 
-	/** Durée pendant laquelle la tempête reste au maximum après la dernière bulle. */
+	/** Durée pendant laquelle la tempête reste au maximum après la dernière bête. */
 	UPROPERTY(EditAnywhere, Category = "Storm|Atmosphere", meta = (ClampMin = "0"))
 	float StormLinger = 8.f;
 
@@ -170,6 +171,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Storm")
 	void SetAmbientFogScale(float Scale);
 
+	/** Une bête vient de sortir de terre pour cette tempête. */
+	void RegisterBeast(AEnemyBase* Beast);
+
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
@@ -184,10 +188,15 @@ private:
 	void SpawnGroup(TSubclassOf<AActor> EnemyClass, int32 Count, const FVector& Location);
 	bool IsPlayerInTown() const;
 	bool IsForbiddenSpawnPoint(const FVector& Location) const;
-	int32 CountDesertEnemies() const;
+	/** Bêtes de tempête vivantes, plus celles encore sous terre. */
+	int32 CountStormBeasts() const;
+	void ForgetDistantBeasts();
 
 	void SpawnLightning();
 	void ApplyAtmosphere();
+
+	TArray<TWeakObjectPtr<AEnemyBase>> Beasts;
+	TArray<TWeakObjectPtr<ASandBurrow>> Burrows;
 
 	int32 WaveSize = 0;
 	int32 WaveRemaining = 0;

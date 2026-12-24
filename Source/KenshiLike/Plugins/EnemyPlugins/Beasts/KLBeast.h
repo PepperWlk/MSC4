@@ -60,6 +60,12 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USceneComponent>> LegsB;
 
+	/**
+	 * Abaissement du corps. Une capsule est au moins aussi haute que large : pour une bête basse et large,
+	 * elle dépasse sous les pattes et le corps flotterait sans cette correction.
+	 */
+	float BodyDrop = 0.f;
+
 	/** Les pattes pivotent en lacet (araignée, scorpion) plutôt qu'en tangage. */
 	bool bLegsSwingYaw = false;
 

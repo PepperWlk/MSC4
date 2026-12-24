@@ -35,6 +35,7 @@ void AKLBeast::BeginPlay()
 	// Le corps doit exister avant le BeginPlay des composants (Super)
 	BodyRoot = NewObject<USceneComponent>(this, TEXT("BodyRoot"));
 	BodyRoot->SetupAttachment(GetCapsuleComponent());
+	BodyRoot->SetRelativeLocation(FVector(0.f, 0.f, -BodyDrop));
 	BodyRoot->RegisterComponent();
 	BuildBody();
 
@@ -108,12 +109,13 @@ void AKLBeast::Tick(float DeltaSeconds)
 		const float T = FMath::Clamp((Now - DeathTime) / 0.35f, 0.f, 1.f);
 		const float Ease = 1.f - FMath::Square(1.f - T);
 		BodyRoot->SetRelativeRotation(FRotator(0.f, 0.f, 90.f * Ease));
-		BodyRoot->SetRelativeLocation(FVector(0.f, 0.f, -15.f * Ease));
+		BodyRoot->SetRelativeLocation(FVector(0.f, 0.f, -BodyDrop - 15.f * Ease));
 		return;
 	}
 
 	AnimTime += DeltaSeconds;
-	const float Walk = FMath::Clamp(GetVelocity().Size2D() / FullSwingSpeed, 0.f, 1.f);
+	// En sortant de terre, les pattes grattent à pleine vitesse
+	const float Walk = IsEmerging() ? 1.f : FMath::Clamp(GetVelocity().Size2D() / FullSwingSpeed, 0.f, 1.f);
 
 	const float SinceAttack = Now - GetLastAttackTime();
 	const float Attack = (SinceAttack >= 0.f && SinceAttack < AttackAnimDuration)
@@ -135,7 +137,7 @@ void AKLBeast::Tick(float DeltaSeconds)
 	// Respiration / rebond de course
 	const float Bob = FMath::Abs(FMath::Sin(AnimTime * LegSwingFrequency)) * 4.f * Walk
 		+ FMath::Sin(AnimTime * 2.2f) * 1.2f * (1.f - Walk);
-	BodyRoot->SetRelativeLocation(FVector(0.f, 0.f, Bob));
+	BodyRoot->SetRelativeLocation(FVector(0.f, 0.f, Bob - BodyDrop));
 
 	AnimateBody(AnimTime, Walk, Attack);
 }
@@ -214,6 +216,7 @@ void AKLDuneBoar::AnimateBody(float Time, float Walk, float Attack)
 AKLGiantScorpion::AKLGiantScorpion()
 {
 	GetCapsuleComponent()->InitCapsuleSize(70.f, 42.f);
+	BodyDrop = 28.f; // la capsule fait en réalité 70 de demi-hauteur
 	MaxHealth = 85.f;
 	AttackDamage = 13.f;
 	AttackCooldown = 1.4f;
@@ -311,6 +314,7 @@ void AKLGiantScorpion::AnimateBody(float Time, float Walk, float Attack)
 AKLSandLizard::AKLSandLizard()
 {
 	GetCapsuleComponent()->InitCapsuleSize(38.f, 32.f);
+	BodyDrop = 6.f; // la capsule fait en réalité 38 de demi-hauteur
 	MaxHealth = 35.f;
 	AttackDamage = 6.f;
 	AttackCooldown = 0.85f;

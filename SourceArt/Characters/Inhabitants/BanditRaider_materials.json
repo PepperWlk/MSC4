@@ -1,0 +1,420 @@
+{
+ "WL_Leather": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Leather_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Leather_N.png",
+  "R": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Leather_R.png",
+  "M": null,
+  "tint": [
+   0.85,
+   0.78,
+   0.72
+  ],
+  "rough": 0.85,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "cloth",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_LeatherDark": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Leather_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Leather_N.png",
+  "R": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Leather_R.png",
+  "M": null,
+  "tint": [
+   0.38,
+   0.33,
+   0.31
+  ],
+  "rough": 0.85,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "cloth",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_LeatherRed": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Leather_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Leather_N.png",
+  "R": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Leather_R.png",
+  "M": null,
+  "tint": [
+   1.0,
+   0.55,
+   0.42
+  ],
+  "rough": 0.85,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "cloth",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_Rubber": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Rubber_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Rubber_N.png",
+  "R": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Rubber_R.png",
+  "M": null,
+  "tint": [
+   0.8,
+   0.77,
+   0.74
+  ],
+  "rough": 0.85,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "cloth",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_Rust": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Metal_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Metal_N.png",
+  "R": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Metal_R.png",
+  "M": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Metal_M.png",
+  "tint": [
+   1.0,
+   0.92,
+   0.85
+  ],
+  "rough": 0.85,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "metal",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_Steel": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Metal_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Metal_N.png",
+  "R": null,
+  "M": null,
+  "tint": [
+   1.25,
+   1.25,
+   1.25
+  ],
+  "rough": 0.4,
+  "metal": 0.85,
+  "tiling": 1.0,
+  "kind": "metal",
+  "alpha": false,
+  "bump": 0.6,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_Brass": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Metal_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Metal_N.png",
+  "R": null,
+  "M": null,
+  "tint": [
+   2.1,
+   1.35,
+   0.55
+  ],
+  "rough": 0.36,
+  "metal": 0.9,
+  "tiling": 1.0,
+  "kind": "metal",
+  "alpha": false,
+  "bump": 0.5,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_Wraps": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Wraps_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Wraps_N.png",
+  "R": null,
+  "M": null,
+  "tint": [
+   0.78,
+   0.72,
+   0.62
+  ],
+  "rough": 0.95,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "cloth",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_ClothRust": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Cloth_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Cloth_N.png",
+  "R": null,
+  "M": null,
+  "tint": [
+   1.75,
+   0.62,
+   0.36
+  ],
+  "rough": 0.95,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "cloth",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_ClothDark": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Cloth_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Nomad\\Textures\\T_Nomad_Cloth_N.png",
+  "R": null,
+  "M": null,
+  "tint": [
+   0.42,
+   0.37,
+   0.34
+  ],
+  "rough": 0.95,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "cloth",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_PaintBlue": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Paint_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Metal_N.png",
+  "R": null,
+  "M": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Paint_M.png",
+  "tint": [
+   0.1,
+   0.2,
+   0.29
+  ],
+  "rough": 0.55,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "metal",
+  "alpha": false,
+  "bump": 0.6,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "SK_BanditRaider": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Raider_Skin_D.png",
+  "N": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Raider_Skin_N.png",
+  "R": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Raider_Skin_R.png",
+  "M": null,
+  "tint": [
+   1,
+   1,
+   1
+  ],
+  "rough": 0.62,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "skin",
+  "alpha": false,
+  "bump": 0.8,
+  "paint": [
+   0.022,
+   0.012,
+   0.01
+  ]
+ },
+ "WL_Eye_green": {
+  "D": "C:\\Users\\fguil\\AppData\\Roaming\\Blender Foundation\\Blender\\5.3\\extensions\\.user\\user_default\\mpfb\\data\\eyes\\materials\\green_eye.png",
+  "N": null,
+  "R": null,
+  "M": null,
+  "tint": [
+   0.5,
+   0.47,
+   0.43
+  ],
+  "rough": 0.12,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "eye",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_Brows_BanditRaider": {
+  "D": "C:/Users/fguil/AppData/Roaming/Blender Foundation/Blender/5.3/extensions/.user/user_default/mpfb/data/eyebrows/eyebrow006/eyebrow006.png",
+  "N": null,
+  "R": null,
+  "M": null,
+  "tint": [
+   1.0,
+   0.55,
+   0.34
+  ],
+  "rough": 0.7,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "hair",
+  "alpha": true,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_Lashes": {
+  "D": "C:\\Users\\fguil\\AppData\\Roaming\\Blender Foundation\\Blender\\5.3\\extensions\\.user\\user_default\\mpfb\\data\\eyelashes\\eyelashes02\\eyelashes02.png",
+  "N": null,
+  "R": null,
+  "M": null,
+  "tint": [
+   0.02,
+   0.015,
+   0.012
+  ],
+  "rough": 0.85,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "hair",
+  "alpha": true,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_Teeth": {
+  "D": "C:\\Users\\fguil\\AppData\\Roaming\\Blender Foundation\\Blender\\5.3\\extensions\\.user\\user_default\\mpfb\\data\\teeth\\teeth_base\\teeth.png",
+  "N": null,
+  "R": null,
+  "M": null,
+  "tint": [
+   0.72,
+   0.62,
+   0.42
+  ],
+  "rough": 0.35,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "eye",
+  "alpha": false,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "WL_Hair_BanditRaider": {
+  "D": "C:\\Users\\fguil\\AppData\\Roaming\\Blender Foundation\\Blender\\5.3\\extensions\\.user\\user_default\\mpfb\\data\\hair\\braid01\\braid01_diffuse.png",
+  "N": null,
+  "R": null,
+  "M": null,
+  "tint": [
+   1.0,
+   0.55,
+   0.34
+  ],
+  "rough": 0.75,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "hair",
+  "alpha": true,
+  "bump": 1.0,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "CL_BanditRaider_female_casualsuit01": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Raider_Cloth_D.png",
+  "N": "C:\\Users\\fguil\\AppData\\Roaming\\Blender Foundation\\Blender\\5.3\\extensions\\.user\\user_default\\mpfb\\data\\clothes\\female_casualsuit01\\female_casualsuit01_normal.png",
+  "R": null,
+  "M": null,
+  "tint": [
+   1,
+   1,
+   1
+  ],
+  "rough": 0.92,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "cloth",
+  "alpha": false,
+  "bump": 1.3,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ },
+ "CL_BanditRaider_shoes03": {
+  "D": "D:\\Program Files\\GitHub\\MSC4\\SourceArt\\Characters\\Inhabitants\\Textures\\T_WL_Boots_D.png",
+  "N": null,
+  "R": null,
+  "M": null,
+  "tint": [
+   1,
+   1,
+   1
+  ],
+  "rough": 0.75,
+  "metal": 0.0,
+  "tiling": 1.0,
+  "kind": "cloth",
+  "alpha": false,
+  "bump": 1.3,
+  "paint": [
+   0.02,
+   0.017,
+   0.015
+  ]
+ }
+}

@@ -1,6 +1,7 @@
 #include "NPCBase.h"
 #include "NPCAIController.h"
 #include "NPCDialogueWidget.h"
+#include "KLFaceComponent.h"
 #include "TownZone.h"
 #include "../Inventory/Crafting/CraftingWidget.h"
 #include "../Inventory/Crafting/CraftingComponent.h"
@@ -18,6 +19,8 @@
 ANPCBase::ANPCBase()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	FaceAnim = CreateDefaultSubobject<UKLFaceComponent>(TEXT("FaceAnim"));
 
 	AIControllerClass = ANPCAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -81,6 +84,8 @@ FText ANPCBase::GetDisplayNameOrDefault() const
 void ANPCBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	if (FaceAnim) FaceAnim->SetSpokenChar(bInDialogue && !bTrading && DialogueWidget ? DialogueWidget->GetSpokenChar() : 0);
 
 	const bool bStill = GetVelocity().SizeSquared2D() < 25.f;
 	TOptional<float> TargetYaw;

@@ -49,6 +49,7 @@ enum class EKLVFX : uint8
 
 	// Ajoutés ensuite (en fin de liste pour ne pas décaler les autres)
 	SpawnOrb          UMETA(DisplayName = "Spawn : vortex sous l'orbe"),
+	SpawnBreakout     UMETA(DisplayName = "Spawn : la bête perce le sol"),
 };
 
 /** Un effet : un ou deux systèmes Niagara, une couleur optionnelle et une secousse de caméra. */

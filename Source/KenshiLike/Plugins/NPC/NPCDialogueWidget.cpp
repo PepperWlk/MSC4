@@ -174,6 +174,13 @@ void UNPCDialogueWidget::ShowLine(const FText& Speaker, const FText& Line, bool 
 		: LOCTEXT("HintEnd", "E / Espace : terminer    Échap : quitter"));
 }
 
+TCHAR UNPCDialogueWidget::GetSpokenChar() const
+{
+	// Une syllabe toutes les 5 lettres : assez lent pour que la bouche suive
+	const int32 Index = FMath::FloorToInt(TypedChars) / 5 * 5;
+	return bTyping && FullLine.IsValidIndex(Index) ? FullLine[Index] : TCHAR(0);
+}
+
 bool UNPCDialogueWidget::SkipTyping()
 {
 	if (!bTyping) return false;

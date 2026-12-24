@@ -7,6 +7,7 @@
 class AEnemyProjectile;
 class UWidgetComponent;
 class ABanditCamp;
+class UAnimSequenceBase;
 
 UENUM(BlueprintType)
 enum class EEnemyType : uint8
@@ -50,6 +51,13 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Ranged")
 	TSubclassOf<AEnemyProjectile> ProjectileClass;
+
+	/** Coups joues au hasard a chaque attaque (slot DefaultSlot de l'Anim Blueprint). Vide = pas d'animation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy")
+	TArray<TObjectPtr<UAnimSequenceBase>> AttackAnims;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy")
+	float AttackMontageRate = 1.2f;
 
 	UPROPERTY(EditAnywhere, Category = "Enemy|Movement")
 	float MeleeRunSpeed = 650.f;
@@ -96,6 +104,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Enemy")
 	bool IsStunned() const;
 
+	// --- Sortie de terre (pilotée par ASandBurrow) ---
+	/** La bête est enfouie : ni collision, ni déplacement, ni attaque, jusqu'à EndEmerge. */
+	void BeginEmerge(const FVector& SurfaceLocation, float Yaw);
+	/** La pose à la surface et la rend active. Sans effet si elle est déjà sortie. */
+	void EndEmerge();
+	bool IsEmerging() const { return bEmerging; }
+
 	virtual float TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
 							 AController* EventInstigator, AActor* DamageCauser) override;
 
@@ -117,6 +132,11 @@ protected:
 	float LastAttackTime = -1000.f;
 	bool bIsDead = false;
 	float StunnedUntil = -1.f;
+
+	bool bEmerging = false;
+	FVector EmergeSurface = FVector::ZeroVector;
+	float EmergeYaw = 0.f;
+	TEnumAsByte<ECollisionEnabled::Type> EmergeSavedCollision = ECollisionEnabled::QueryAndPhysics;
 
 	TWeakObjectPtr<ABanditCamp> HomeCamp;
 };

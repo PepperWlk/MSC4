@@ -30,9 +30,10 @@ ABanditCamp::ABanditCamp()
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent = Root;
 
-	// Habitants par défaut : 3 bagarreurs, 2 tireurs
+	// Habitants par défaut : 2 cogneurs, 2 pillardes, 2 tireurs
 	static ConstructorHelpers::FClassFinder<AEnemyBase> MeleeClass(TEXT("/Game/__Game/Blueprints/Enemy/Enemy/BP_EnemyMelee"));
 	static ConstructorHelpers::FClassFinder<AEnemyBase> RangedClass(TEXT("/Game/__Game/Blueprints/Enemy/Enemy/BP_EnemyRange"));
+	static ConstructorHelpers::FClassFinder<AEnemyBase> RaiderClass(TEXT("/Game/__Game/Blueprints/Enemy/Enemy/BP_EnemyRaider"));
 	auto AddMember = [this](TSubclassOf<AEnemyBase> Class, int32 Count)
 	{
 		if (!Class) return;
@@ -40,7 +41,8 @@ ABanditCamp::ABanditCamp()
 		M.EnemyClass = Class;
 		M.Count = Count;
 	};
-	AddMember(MeleeClass.Class, 3);
+	AddMember(MeleeClass.Class, 2);
+	AddMember(RaiderClass.Class, 2);
 	AddMember(RangedClass.Class, 2);
 
 	// Décor par défaut

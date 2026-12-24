@@ -1,6 +1,7 @@
 #include "QuadrupedGaitComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
+#include "EnemyBase.h"
 
 UQuadrupedGaitComponent::UQuadrupedGaitComponent()
 {
@@ -23,7 +24,9 @@ void UQuadrupedGaitComponent::TickComponent(float DeltaTime, ELevelTick TickType
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	const float SpeedAlpha = FMath::Clamp(GetOwner()->GetVelocity().Size() / FullSwingSpeed, 0.f, 1.f);
+	// En sortant de terre, les pattes grattent à pleine vitesse
+	const AEnemyBase* Enemy = Cast<AEnemyBase>(GetOwner());
+	const float SpeedAlpha = Enemy && Enemy->IsEmerging() ? 1.f : FMath::Clamp(GetOwner()->GetVelocity().Size() / FullSwingSpeed, 0.f, 1.f);
 	const float Swing = FMath::Sin(GetWorld()->GetTimeSeconds() * LegSwingFrequency) * LegSwingAngle * SpeedAlpha;
 
 	for (USceneComponent* Leg : LegsA) Leg->SetRelativeRotation(FRotator(Swing, 0.f, 0.f));

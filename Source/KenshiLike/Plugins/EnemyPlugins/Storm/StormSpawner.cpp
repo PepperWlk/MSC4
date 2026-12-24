@@ -1,5 +1,5 @@
 #include "StormSpawner.h"
-#include "SandBubble.h"
+#include "SandBurrow.h"
 #include "../Base/EnemyBase.h"
 #include "../Beasts/KLBeast.h"
 #include "../Camp/BanditCamp.h"
@@ -17,6 +17,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "Engine/Engine.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogKLStorm, Log, All);
 
 AStormSpawner::AStormSpawner()
 {
@@ -68,14 +70,41 @@ bool AStormSpawner::IsForbiddenSpawnPoint(const FVector& Location) const
 	return false;
 }
 
-int32 AStormSpawner::CountDesertEnemies() const
+void AStormSpawner::RegisterBeast(AEnemyBase* Beast)
 {
+	if (Beast) Beasts.Add(Beast);
+}
+
+int32 AStormSpawner::CountStormBeasts() const
+{
+	// Seulement les bêtes amenées par la tempête : la faune permanente et les bandits ne la bloquent pas
 	int32 Alive = 0;
-	for (TActorIterator<AEnemyBase> It(GetWorld()); It; ++It)
+	for (const TWeakObjectPtr<AEnemyBase>& B : Beasts)
 	{
-		if (!It->GetHomeCamp() && !It->IsDead()) ++Alive; // les bandits des camps ne comptent pas
+		if (B.IsValid() && !B->IsDead()) ++Alive;
+	}
+	for (const TWeakObjectPtr<ASandBurrow>& B : Burrows)
+	{
+		// Une bête en train de sortir est déjà dans Beasts : la compter deux fois est sans conséquence
+		if (B.IsValid() && B->IsPending()) ++Alive;
 	}
 	return Alive;
+}
+
+void AStormSpawner::ForgetDistantBeasts()
+{
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	for (int32 i = Beasts.Num() - 1; i >= 0; --i)
+	{
+		AEnemyBase* B = Beasts[i].Get();
+		if (B && !B->IsDead())
+		{
+			if (!Player || FVector::Dist2D(B->GetActorLocation(), Player->GetActorLocation()) < ForgetDistance) continue;
+			B->Destroy();
+		}
+		Beasts.RemoveAtSwap(i);
+	}
+	Burrows.RemoveAllSwap([](const TWeakObjectPtr<ASandBurrow>& B) { return !B.IsValid(); });
 }
 
 void AStormSpawner::BeginPlay()
@@ -116,11 +145,8 @@ void AStormSpawner::ScheduleNext()
 
 void AStormSpawner::StartStorm()
 {
-	if (CountDesertEnemies() >= MaxAliveEnemies)
-	{
-		ScheduleNext();
-		return;
-	}
+	// La tempête se lève toujours : c'est chaque meute qui est limitée par MaxAliveEnemies
+	ForgetDistantBeasts();
 
 	bRedStorm = FMath::FRand() < RedStormChance;
 	WaveSize = FMath::RandRange(EnemiesPerStormMin, EnemiesPerStormMax);
@@ -135,6 +161,8 @@ void AStormSpawner::StartStorm()
 		WaveSize = 0;
 	}
 	WaveRemaining = WaveSize;
+	UE_LOG(LogKLStorm, Log, TEXT("Tempête%s : %d meute(s), %d bête(s) déjà là (max %d)"),
+		bRedStorm ? TEXT(" rouge") : TEXT(""), WaveSize, CountStormBeasts(), MaxAliveEnemies);
 
 	// La tempête se lève : brouillard, sable autour du joueur, éclairs
 	TargetIntensity = 1.f;
@@ -278,19 +306,26 @@ void AStormSpawner::SpawnOneGroup()
 	const FVector Center = Player->GetActorLocation();
 	FVector Location;
 	bool bFound = false;
-	for (int32 Try = 0; Try < 10 && !bFound; ++Try)
+	const bool bInView = FMath::FRand() < InViewChance;
+	const float ViewYaw = Player->GetControlRotation().Yaw;
+	for (int32 Try = 0; Try < 20 && !bFound; ++Try)
 	{
-		const float Angle = FMath::DegreesToRadians(FMath::FRandRange(0.f, 360.f));
+		// Souvent devant le joueur, pour qu'il voie la bête sortir ; n'importe où si la place manque
+		const float Angle = FMath::DegreesToRadians(bInView && Try < 10 ? ViewYaw + FMath::FRandRange(-40.f, 40.f) : FMath::FRandRange(0.f, 360.f));
 		const float Distance = FMath::FRandRange(SpawnRadiusMin, SpawnRadiusMax);
 		const FVector Point(Center.X + FMath::Cos(Angle) * Distance, Center.Y + FMath::Sin(Angle) * Distance, Center.Z);
 
 		FNavLocation Projected;
 		if (!Nav->ProjectPointToNavigation(Point, Projected, FVector(600.f, 600.f, 3000.f))) continue;
 		if (IsForbiddenSpawnPoint(Projected.Location)) continue;
-		Location = Projected.Location + FVector(0.f, 0.f, 95.f);
+		Location = Projected.Location;
 		bFound = true;
 	}
-	if (!bFound) return;
+	if (!bFound)
+	{
+		UE_LOG(LogKLStorm, Log, TEXT("Aucun point d'apparition libre autour du joueur (ville, camp ou navmesh)"));
+		return;
+	}
 
 	// Espèce tirée au sort selon les poids
 	float Total = 0.f;
@@ -315,22 +350,33 @@ void AStormSpawner::SpawnOneGroup()
 
 void AStormSpawner::SpawnGroup(TSubclassOf<AActor> EnemyClass, int32 Count, const FVector& Location)
 {
-	if (!BubbleClass) return;
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	Count = FMath::Min(Count, MaxAliveEnemies - CountStormBeasts());
+	const float FirstAngle = FMath::FRandRange(0.f, 2.f * PI);
 
 	for (int32 i = 0; i < Count; ++i)
 	{
-		// Les membres d'un groupe sont alignés tous les 110 unités
-		const FVector BubbleLocation = Location + FVector(0.f, i * 110.f, 0.f);
-		const FRotator Rotation(0.f, FMath::FRandRange(0.f, 360.f), 0.f);
-
-		// Spawn différé : la bulle doit connaître son ennemi et sa taille avant son BeginPlay
-		const FTransform Transform(Rotation, BubbleLocation);
-		if (ASandBubble* Bubble = GetWorld()->SpawnActorDeferred<ASandBubble>(BubbleClass, Transform, nullptr, nullptr,
-			ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn))
+		// La meute est disposée en rond autour du premier, chaque bête sur le navmesh
+		FVector Spot = Location;
+		if (i > 0)
 		{
-			Bubble->EnemyClass = EnemyClass;
-			Bubble->BubbleRadius = FMath::FRandRange(BubbleRadiusMin, BubbleRadiusMax);
-			Bubble->FinishSpawning(Transform);
+			const float Angle = FirstAngle + 2.f * PI * i / FMath::Max(Count - 1, 1);
+			const FVector Wanted = Location + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * FMath::FRandRange(230.f, 330.f);
+			FNavLocation Projected;
+			if (!Nav || !Nav->ProjectPointToNavigation(Wanted, Projected, FVector(80.f, 80.f, 400.f))) continue;
+			Spot = Projected.Location;
+		}
+
+		// Spawn différé : le terrier doit connaître sa bête avant son BeginPlay
+		const FTransform Transform(Spot);
+		if (ASandBurrow* Burrow = GetWorld()->SpawnActorDeferred<ASandBurrow>(ASandBurrow::StaticClass(), Transform, this, nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Burrow->EnemyClass = EnemyClass;
+			Burrow->Storm = this;
+			Burrow->StartDelay = i * FMath::FRandRange(0.25f, 0.5f);
+			Burrow->FinishSpawning(Transform);
+			Burrows.Add(Burrow);
 		}
 	}
 }

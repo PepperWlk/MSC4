@@ -11,6 +11,7 @@ class ACameraActor;
 class UDataTable;
 class UCraftingWidget;
 class UNPCDialogueWidget;
+class UKLFaceComponent;
 
 UENUM(BlueprintType)
 enum class ENPCRole : uint8
@@ -150,6 +151,10 @@ protected:
 	void RestorePlayer(APlayerController* PC);
 
 	UFUNCTION() void HandleTradeClosed();
+
+	/** Clignements, micro-expressions et lèvres pendant le dialogue. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "NPC")
+	TObjectPtr<UKLFaceComponent> FaceAnim;
 
 	FVector HomeLocation = FVector::ZeroVector;
 	FRotator HomeRotation = FRotator::ZeroRotator;

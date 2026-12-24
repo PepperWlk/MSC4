@@ -25,6 +25,9 @@ public:
 	/** true si le texte était en train de s'écrire (il est alors affiché en entier). */
 	bool SkipTyping();
 
+	/** Lettre en cours d'écriture, pour animer les lèvres (0 = silence). */
+	TCHAR GetSpokenChar() const;
+
 	/** Lettres par seconde (0 = instantané). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
 	float CharactersPerSecond = 45.f;

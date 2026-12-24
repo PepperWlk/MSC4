@@ -7,10 +7,13 @@
 #include "../../UI/CombatFeedback.h"
 #include "../../VFX/KLVFX.h"
 #include "../../VFX/KLFootstepVFXComponent.h"
+#include "../../NPC/KLFaceComponent.h"
 #include "Components/WidgetComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/DamageType.h"
 
@@ -43,6 +46,14 @@ void AEnemyBase::BeginPlay()
 		Steps->StrideRun = 230.f;
 		Steps->Scale = 0.85f;
 		Steps->RegisterComponent();
+	}
+
+	// Visage vivant : clignements et air mauvais (sans effet sur un modèle sans expressions)
+	if (!FindComponentByClass<UKLFaceComponent>())
+	{
+		UKLFaceComponent* Face = NewObject<UKLFaceComponent>(this, TEXT("Face"));
+		Face->Anger = 0.7f;
+		Face->RegisterComponent();
 	}
 
 	CachedDamageWidget = FindComponentByClass<UWidgetComponent>();
@@ -84,7 +95,28 @@ void AEnemyBase::Stun(float Duration)
 
 bool AEnemyBase::IsStunned() const
 {
-	return GetWorld() && GetWorld()->GetTimeSeconds() < StunnedUntil;
+	return bEmerging || (GetWorld() && GetWorld()->GetTimeSeconds() < StunnedUntil);
+}
+
+void AEnemyBase::BeginEmerge(const FVector& SurfaceLocation, float Yaw)
+{
+	if (bIsDead || bEmerging) return;
+	bEmerging = true;
+	EmergeSurface = SurfaceLocation;
+	EmergeYaw = Yaw;
+	EmergeSavedCollision = GetCapsuleComponent()->GetCollisionEnabled();
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+}
+
+void AEnemyBase::EndEmerge()
+{
+	if (!bEmerging) return;
+	bEmerging = false;
+	SetActorLocationAndRotation(EmergeSurface, FRotator(0.f, EmergeYaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	GetCapsuleComponent()->SetCollisionEnabled(EmergeSavedCollision);
+	GetCharacterMovement()->SetMovementMode(MOVE_Falling); // se repose d'elle-même sur le sol
 }
 
 void AEnemyBase::PerformAttack(AActor* Target)
@@ -92,9 +124,18 @@ void AEnemyBase::PerformAttack(AActor* Target)
 	if (!Target || !CanAttack()) return;
 	LastAttackTime = GetWorld()->GetTimeSeconds();
 
+	if (AttackAnims.Num() > 0)
+	{
+		UAnimSequenceBase* Anim = AttackAnims[FMath::RandRange(0, AttackAnims.Num() - 1)];
+		UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+		if (Anim && AnimInstance)
+		{
+			AnimInstance->PlaySlotAnimationAsDynamicMontage(Anim, TEXT("DefaultSlot"), 0.08f, 0.2f, AttackMontageRate);
+		}
+	}
+
 	if (EnemyType == EEnemyType::Melee)
 	{
-		// TODO : jouer un montage d'attaque ici (PlayAnimMontage)
 		UGameplayStatics::ApplyDamage(Target, AttackDamage, GetController(), this, UDamageType::StaticClass());
 	}
 	else if (ProjectileClass)
@@ -125,6 +166,7 @@ float AEnemyBase::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent
 {
 	const float Applied = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
 	if (bIsDead) return 0.f;
+	EndEmerge(); // un coup l'arrache du sol
 
 	Health -= Applied;
 	PlayHitFeedback(Applied, DamageCauser, Health <= 0.f);

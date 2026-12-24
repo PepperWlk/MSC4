@@ -124,6 +124,13 @@ UKLVFXSettings::UKLVFXSettings()
 		E.MaxLifetime = 2.2f;
 	}
 	Add(EKLVFX::SpawnOrb, Own, TEXT("NS_KL_SpawnVortex"), 1.f);
+	{
+		FKLVFXEntry& E = Add(EKLVFX::SpawnBreakout, Own, TEXT("NS_KL_SandRise"), 1.2f);
+		Second(E, Ex, TEXT("FX_Weapons/Impacts/NS_Impact_Concrete"), 1.8f);
+		E.TintParameter = TEXT("Base Color"); E.Tint = Sand;
+		WithShake(E, 0.3f, 2200.f);
+		E.MaxLifetime = 2.4f;
+	}
 
 	// ---------------------------------------------------------------- Tempête
 	Add(EKLVFX::StormLocal, Own, TEXT("NS_KL_StormLocal"), 1.f);
